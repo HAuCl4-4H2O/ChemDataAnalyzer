@@ -1,0 +1,6 @@
+sample_id,sample_type,concentration,response
+std_0,standard,0,0.5
+std_1,standard,1,2.5
+std_2,standard,2,4.5
+sample_A,unknown,,2.4
+sample_A,unknown,,2.6
