@@ -1,0 +1,5 @@
+sample_id,sample_type,concentration,n,mean_response,stddev_response,mean_standard_uncertainty,rsd_percent
+std_0,standard,0.0,1,0.5,,,
+std_1,standard,1.0,1,2.5,,,
+std_2,standard,2.0,1,4.5,,,
+sample_A,unknown,,2,2.5,0.14142135623730964,0.10000000000000009,5.656854249492386

@@ -1,0 +1,191 @@
+from io import BytesIO
+from pathlib import Path
+from typing import Iterable, Sequence, Union
+
+from openpyxl import Workbook
+from openpyxl.drawing.image import Image
+from openpyxl.styles import Alignment, Font, PatternFill
+
+from .calibration import CalibrationCurve, UnknownResult
+from .data import Measurement
+from .plotting import plot_calibration
+from .stats import SampleSummary
+
+
+SUMMARY_FIELDS = (
+    "sample_id",
+    "sample_type",
+    "concentration",
+    "n",
+    "mean_response",
+    "stddev_response",
+    "mean_standard_uncertainty",
+    "rsd_percent",
+)
+CALIBRATION_FIELDS = (
+    "slope",
+    "slope_standard_uncertainty",
+    "intercept",
+    "intercept_standard_uncertainty",
+    "slope_intercept_covariance",
+    "residual_stddev",
+    "residual_degrees_of_freedom",
+    "r_squared",
+    "point_count",
+    "min_concentration",
+    "max_concentration",
+    "equation",
+)
+RESULT_FIELDS = (
+    "sample_id",
+    "n",
+    "mean_response",
+    "mean_standard_uncertainty",
+    "concentration",
+    "concentration_standard_uncertainty",
+    "reported_result",
+    "is_extrapolated",
+    "warning",
+)
+UNCERTAINTY_FIELDS = (
+    "sample_id",
+    "component",
+    "value",
+    "standard_uncertainty",
+    "sensitivity_coefficient",
+    "variance_contribution",
+    "variance_fraction",
+)
+
+
+def _append_table(workbook, title, fields, rows: Iterable[Sequence[object]]) -> None:
+    sheet = workbook.create_sheet(title)
+    sheet.append(list(fields))
+    for row in rows:
+        sheet.append(list(row))
+
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1F4E78")
+        cell.alignment = Alignment(horizontal="center")
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+
+    for column in sheet.columns:
+        width = max(
+            len(str(cell.value)) if cell.value is not None else 0
+            for cell in column
+        )
+        sheet.column_dimensions[column[0].column_letter].width = min(
+            max(width + 2, 10), 42
+        )
+        for cell in column:
+            if cell.data_type == "f":
+                # User-provided identifiers must remain text, not Excel formulas.
+                cell.data_type = "s"
+
+
+def write_analysis_workbook(
+    output_path: Union[str, Path],
+    measurements: Iterable[Measurement],
+    summaries: Iterable[SampleSummary],
+    curve: CalibrationCurve,
+    results: Iterable[UnknownResult],
+) -> None:
+    output_path = Path(output_path)
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    workbook.properties.title = "ChemDataAnalyzer analysis"
+    workbook.properties.subject = "± values are standard uncertainties"
+
+    _append_table(
+        workbook,
+        "Summary",
+        SUMMARY_FIELDS,
+        (
+            (
+                summary.sample_id,
+                summary.sample_type,
+                summary.concentration,
+                summary.n,
+                summary.mean_response,
+                summary.stddev_response,
+                summary.mean_standard_uncertainty,
+                summary.rsd_percent,
+            )
+            for summary in summaries
+        ),
+    )
+    _append_table(
+        workbook,
+        "Calibration",
+        CALIBRATION_FIELDS,
+        [
+            (
+                curve.slope,
+                curve.slope_standard_uncertainty,
+                curve.intercept,
+                curve.intercept_standard_uncertainty,
+                curve.slope_intercept_covariance,
+                curve.residual_stddev,
+                curve.residual_degrees_of_freedom,
+                curve.r_squared,
+                curve.point_count,
+                curve.min_concentration,
+                curve.max_concentration,
+                curve.equation,
+            )
+        ],
+    )
+    _append_table(
+        workbook,
+        "Results",
+        RESULT_FIELDS,
+        (
+            (
+                result.sample_id,
+                result.n,
+                result.mean_response,
+                result.mean_standard_uncertainty,
+                result.concentration,
+                result.concentration_standard_uncertainty,
+                result.reported_result,
+                result.is_extrapolated,
+                result.warning,
+            )
+            for result in results
+        ),
+    )
+    _append_table(
+        workbook,
+        "Uncertainty",
+        UNCERTAINTY_FIELDS,
+        (
+            (
+                result.sample_id,
+                contribution.component,
+                contribution.value,
+                contribution.standard_uncertainty,
+                contribution.sensitivity_coefficient,
+                contribution.variance_contribution,
+                contribution.variance_fraction,
+            )
+            for result in results
+            for contribution in result.budget
+        ),
+    )
+
+    plot_buffer = BytesIO()
+    try:
+        plot_calibration(measurements, curve, plot_buffer)
+        plot_buffer.seek(0)
+        image = Image(plot_buffer)
+        image.width = 1000
+        image.height = 600
+        plot_sheet = workbook.create_sheet("Plot")
+        plot_sheet.sheet_view.showGridLines = False
+        plot_sheet.add_image(image, "A1")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        workbook.save(output_path)
+    finally:
+        plot_buffer.close()
