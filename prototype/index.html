@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ChemDataAnalyzer 本地版与网页版共用的化学实验分析界面">
+  <title>ChemDataAnalyzer · 实验分析工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23173a35'/%3E%3Cpath d='M25 10h14M28 10v18L15 50h34L36 28V10M21 40h22' fill='none' stroke='%2372d8c5' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">跳到工作区</a>
+
+  <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-flask" viewBox="0 0 24 24">
+      <path d="M9 3h6M10 3v6.2L4.8 18a2 2 0 0 0 1.8 3h10.8a2 2 0 0 0 1.8-3L14 9.2V3M8.2 15h7.6"/>
+    </symbol>
+    <symbol id="icon-upload" viewBox="0 0 24 24">
+      <path d="M12 16V4m0 0L7 9m5-5 5 5M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>
+    </symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24">
+      <path d="m9 6 9 6-9 6Z"/>
+    </symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24">
+      <path d="M12 4v12m0 0 5-5m-5 5-5-5M5 19h14"/>
+    </symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>
+    </symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24">
+      <path d="M7 3h7l4 4v14H7V3Zm7 0v5h4M10 12h5m-5 4h5"/>
+    </symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>
+    </symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24">
+      <path d="m9 6 6 6-6 6"/>
+    </symbol>
+  </svg>
+
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg><use href="#icon-flask"></use></svg>
+        </span>
+        <div>
+          <h1>ChemDataAnalyzer</h1>
+          <p>实验分析工作台</p>
+        </div>
+      </div>
+
+      <div class="mode-switch" role="group" aria-label="原型运行版本">
+        <button class="mode-option active" type="button" data-mode="local" aria-pressed="true">本地版</button>
+        <button class="mode-option" type="button" data-mode="web" aria-pressed="false">网页版</button>
+      </div>
+
+      <div class="header-actions">
+        <input id="csvInput" type="file" accept=".csv,text/csv" hidden>
+        <button id="importButton" class="button button-quiet" type="button">
+          <svg><use href="#icon-upload"></use></svg>
+          <span>导入 CSV</span>
+        </button>
+        <button id="runButton" class="button button-primary" type="button">
+          <svg><use href="#icon-play"></use></svg>
+          <span>开始分析</span>
+          <span class="shortcut" aria-hidden="true">Ctrl ↵</span>
+        </button>
+        <button id="exportButton" class="button button-secondary" type="button">
+          <svg><use href="#icon-download"></use></svg>
+          <span>导出 XLSX</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="prototype-strip">
+      <span class="prototype-label">本地交互应用</span>
+      <span>数据由本机 Python 后端处理；导出包含完整结果与校准图的 XLSX 工作簿。</span>
+      <span id="environmentBadge" class="environment-badge">本地 · Python 后端</span>
+    </div>
+
+    <nav class="tab-bar" aria-label="分析工作区">
+      <div class="tabs" role="tablist" aria-label="分析步骤">
+        <button id="dataTab" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="dataPanel" data-view="data">
+          <span class="tab-index">01</span> 数据
+        </button>
+        <button id="calibrationTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="calibrationPanel" data-view="calibration" tabindex="-1">
+          <span class="tab-index">02</span> 校准曲线
+        </button>
+        <button id="resultsTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="resultsPanel" data-view="results" tabindex="-1">
+          <span class="tab-index">03</span> 结果与不确定度
+          <span id="resultCountBadge" class="tab-badge" hidden>0</span>
+        </button>
+      </div>
+      <span id="analysisStateLabel" class="analysis-state"><span class="status-dot busy"></span>正在连接分析服务</span>
+    </nav>
+
+    <main id="workspace" class="workspace" tabindex="-1">
+      <section id="dataPanel" class="view-panel active" role="tabpanel" aria-labelledby="dataTab" data-panel="data">
+        <div class="section-heading">
+          <div>
+            <h2>测量记录</h2>
+            <p>逐行录入标准和未知样品，或在表格中粘贴已有数据。</p>
+          </div>
+          <div class="section-actions">
+            <button id="loadExampleButton" class="button button-quiet" type="button">载入示例</button>
+            <button id="addRowButton" class="button button-secondary" type="button">
+              <svg><use href="#icon-plus"></use></svg>添加测量
+            </button>
+          </div>
+        </div>
+
+        <div id="errorSummary" class="error-summary" role="alert" hidden>
+          <div>
+            <strong id="errorSummaryTitle">发现输入问题</strong>
+            <p>修正标记的单元格后重新分析。</p>
+          </div>
+          <div id="errorSummaryList" class="error-summary-list"></div>
+        </div>
+
+        <div class="data-layout">
+          <section class="panel data-panel" aria-label="测量数据编辑器">
+            <div class="grid-toolbar">
+              <div class="record-meta">
+                <strong id="recordCount">5 条记录</strong>
+                <span id="sampleCount">3 个标准 · 1 个未知样品</span>
+              </div>
+              <div class="unit-fields">
+                <label>浓度单位 <input id="concentrationUnit" type="text" value="mg/L" maxlength="16"></label>
+                <label>响应单位 <input id="responseUnit" type="text" value="Abs" maxlength="16"></label>
+              </div>
+            </div>
+
+            <div class="table-scroll">
+              <table class="measurement-table">
+                <thead>
+                  <tr>
+                    <th class="row-number" scope="col">#</th>
+                    <th scope="col">样品编号 <span class="required-mark">必填</span></th>
+                    <th scope="col">类型</th>
+                    <th scope="col">浓度</th>
+                    <th scope="col">响应</th>
+                    <th scope="col">校验</th>
+                    <th class="row-actions" scope="col"><span class="visually-hidden">操作</span></th>
+                  </tr>
+                </thead>
+                <tbody id="measurementRows"></tbody>
+              </table>
+              <div id="dataEmptyState" class="table-empty" hidden>
+                <p>还没有测量记录</p>
+                <button class="text-button" type="button" data-action="load-example">载入公开示例</button>
+              </div>
+            </div>
+
+            <div class="grid-footer">
+              <span>未知样品的浓度必须留空；所有数值均不接受 NaN 或无穷大。</span>
+              <button id="clearDataButton" class="text-button muted" type="button">清空数据</button>
+            </div>
+          </section>
+
+          <aside class="panel settings-panel" aria-labelledby="settingsTitle">
+            <div class="panel-heading">
+              <span class="eyebrow">当前配置</span>
+              <h3 id="settingsTitle">分析设置</h3>
+            </div>
+            <dl class="settings-list">
+              <div><dt>校准模型</dt><dd>单变量线性 · 带截距</dd></div>
+              <div><dt>拟合方法</dt><dd>普通最小二乘法</dd></div>
+              <div><dt>标准点处理</dt><dd>每条记录独立拟合</dd></div>
+              <div><dt>结果口径</dt><dd>一倍标准不确定度</dd></div>
+            </dl>
+            <div class="settings-note">
+              <svg><use href="#icon-info"></use></svg>
+              <p>标准浓度暂视为精确已知，未知测量与校准拟合相互独立。</p>
+            </div>
+            <div id="sessionCard" class="session-card">
+              <span class="session-icon"><svg><use href="#icon-flask"></use></svg></span>
+              <div><strong id="sessionTitle">本地分析会话</strong><p id="sessionDescription">文件与结果均保留在此设备。</p></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="calibrationPanel" class="view-panel" role="tabpanel" aria-labelledby="calibrationTab" data-panel="calibration" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>校准曲线</h2>
+            <p>检查标准点分布、拟合方程与回归参数的不确定度。</p>
+          </div>
+          <span id="calibrationRangeBadge" class="range-badge">校准范围 0–2 mg/L</span>
+        </div>
+
+        <div id="calibrationEmpty" class="empty-state panel" hidden>
+          <span class="empty-state-mark"><svg><use href="#icon-flask"></use></svg></span>
+          <h3>尚未生成校准曲线</h3>
+          <p>返回数据页检查测量记录，然后运行完整分析。</p>
+          <button class="button button-primary run-analysis-shortcut" type="button">开始分析</button>
+        </div>
+
+        <div id="calibrationContent" class="calibration-layout">
+          <section class="panel chart-panel" aria-labelledby="plotTitle">
+            <div class="panel-heading chart-heading">
+              <div><span class="eyebrow">普通最小二乘拟合</span><h3 id="plotTitle">响应与浓度</h3></div>
+              <div class="plot-legend" aria-label="图例">
+                <span><i class="legend-point"></i>标准测量</span>
+                <span><i class="legend-line"></i>线性拟合</span>
+              </div>
+            </div>
+            <svg id="calibrationPlot" class="calibration-plot" viewBox="0 0 760 460" role="img" aria-label="校准曲线图"></svg>
+            <p class="chart-caption">每条标准测量记录作为一个拟合点，不预先平均同一浓度的重复测量。</p>
+          </section>
+
+          <aside class="panel fit-panel" aria-labelledby="fitTitle">
+            <div class="panel-heading"><span class="eyebrow">拟合结果</span><h3 id="fitTitle">线性校准</h3></div>
+            <div id="fitEquation" class="equation-block">y = 2x + 0.5</div>
+            <dl class="fit-metrics">
+              <div><dt>斜率</dt><dd id="fitSlope">2 ± 0</dd></div>
+              <div><dt>截距</dt><dd id="fitIntercept">0.5 ± 0</dd></div>
+              <div><dt>决定系数 R²</dt><dd id="fitRSquared">1</dd></div>
+              <div><dt>拟合点数量</dt><dd id="fitPointCount">3</dd></div>
+              <div><dt>残差标准差</dt><dd id="fitResidual">0</dd></div>
+            </dl>
+            <details class="regression-details">
+              <summary>回归详情<svg><use href="#icon-chevron"></use></svg></summary>
+              <dl>
+                <div><dt>斜率—截距协方差</dt><dd id="fitCovariance">0</dd></div>
+                <div><dt>残差自由度</dt><dd id="fitDegrees">1</dd></div>
+                <div><dt>最低浓度</dt><dd id="fitMinimum">0 mg/L</dd></div>
+                <div><dt>最高浓度</dt><dd id="fitMaximum">2 mg/L</dd></div>
+              </dl>
+            </details>
+            <p class="uncertainty-footnote">± 表示一倍标准不确定度，不是 95% 置信区间。</p>
+          </aside>
+        </div>
+      </section>
+
+      <section id="resultsPanel" class="view-panel" role="tabpanel" aria-labelledby="resultsTab" data-panel="results" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>结果与不确定度</h2>
+            <p>比较各输入量对未知样品浓度方差的贡献。</p>
+          </div>
+          <span class="definition-badge">a ± b · b 为一倍标准不确定度</span>
+        </div>
+
+        <div id="resultsEmpty" class="empty-state panel" hidden>
+          <span class="empty-state-mark"><svg><use href="#icon-file"></use></svg></span>
+          <h3 id="resultsEmptyTitle">尚未生成样品结果</h3>
+          <p id="resultsEmptyDescription">运行分析后，这里会显示未知样品浓度及不确定度预算。</p>
+          <button class="button button-primary run-analysis-shortcut" type="button">开始分析</button>
+        </div>
+
+        <div id="resultsContent">
+          <section class="panel results-table-panel" aria-labelledby="sampleResultsTitle">
+            <div class="panel-heading results-heading">
+              <div><span class="eyebrow">未知样品</span><h3 id="sampleResultsTitle">浓度结果</h3></div>
+              <span id="resultSummary" class="muted-label">1 个样品 · 均在范围内</span>
+            </div>
+            <div class="table-scroll">
+              <table class="results-table">
+                <thead><tr><th scope="col">样品</th><th scope="col">n</th><th scope="col">平均响应 ± u</th><th scope="col">浓度结果</th><th scope="col">状态</th></tr></thead>
+                <tbody id="resultRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="result-detail-toolbar">
+            <div><span class="eyebrow">不确定度预算</span><h3 id="selectedSampleTitle">sample_A</h3></div>
+            <label>选择样品<select id="sampleSelect" aria-label="选择查看不确定度预算的样品"></select></label>
+          </div>
+
+          <div class="result-detail-grid">
+            <section class="panel contribution-panel" aria-labelledby="contributionTitle">
+              <div class="panel-heading contribution-heading">
+                <div><h4 id="contributionTitle">方差贡献</h4><p>以零为中心；负值表示协方差合成项。</p></div>
+                <div class="contribution-total"><span>合成标准不确定度</span><strong id="combinedUncertainty">0.05</strong></div>
+              </div>
+              <div id="contributionChart" class="contribution-chart"></div>
+              <div class="contribution-axis" aria-hidden="true"><span>负贡献</span><span>0</span><span>正贡献</span></div>
+            </section>
+
+            <section class="panel budget-panel" aria-labelledby="budgetTitle">
+              <div class="panel-heading"><h4 id="budgetTitle">预算明细</h4><span class="muted-label">数值为方差口径</span></div>
+              <div class="table-scroll">
+                <table class="budget-table">
+                  <thead><tr><th scope="col">分量</th><th scope="col">u(xᵢ)</th><th scope="col">灵敏系数</th><th scope="col">方差贡献</th><th scope="col">比例</th></tr></thead>
+                  <tbody id="budgetRows"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+          <div id="resultWarning" class="result-warning" hidden></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="status-bar">
+      <div><span id="statusDot" class="status-dot busy"></span><span id="statusMessage">正在连接本地 Python 分析服务。</span></div>
+      <span id="footerMetadata">5 条记录 · 本地分析会话</span>
+    </footer>
+  </div>
+
+  <div id="exportModal" class="modal-backdrop" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle" aria-describedby="exportDescription">
+      <div class="modal-header">
+        <span class="file-icon"><svg><use href="#icon-file"></use></svg></span>
+        <div><span class="eyebrow">导出工作簿</span><h2 id="exportTitle">完整分析工作簿</h2></div>
+        <button id="closeExportIcon" class="icon-button" type="button" aria-label="关闭导出预览">×</button>
+      </div>
+      <p id="exportDescription">分析结果将整理为一个 XLSX 文件，包含以下五张工作表。</p>
+      <div class="export-file"><strong>analysis.xlsx</strong><span>5 个工作表</span></div>
+      <ol class="sheet-preview-list">
+        <li><span>Summary</span><p>重复测量统计与平均值标准不确定度</p></li>
+        <li><span>Calibration</span><p>拟合参数、协方差、R² 与校准范围</p></li>
+        <li><span>Results</span><p>未知样品浓度、a ± b 结果与外推警告</p></li>
+        <li><span>Uncertainty</span><p>灵敏系数、方差贡献及贡献比例</p></li>
+        <li><span>Plot</span><p>嵌入的校准曲线 PNG 图像</p></li>
+      </ol>
+      <div class="modal-note"><svg><use href="#icon-info"></use></svg><span>工作簿由本地 Python 后端实时生成，数值保留为数值类型，Plot 工作表内嵌校准曲线。</span></div>
+      <div class="modal-actions"><button id="downloadExportButton" class="button button-primary" type="button">下载 XLSX</button></div>
+    </section>
+  </div>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
