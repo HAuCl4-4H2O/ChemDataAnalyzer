@@ -15,8 +15,15 @@ from .calibration import (
     fit_calibration,
 )
 from .data import DataValidationError, Measurement, _parse_number
+from .plotting import PlotOptions
+from .repetition import (
+    RepeatedMeasurement,
+    RepetitionAnalysis,
+    TITRATION_PARAMETER_ORDER,
+    analyze_repetition,
+)
 from .stats import SampleSummary, summarize_samples
-from .workbook import write_analysis_workbook
+from .workbook import write_analysis_workbook, write_repetition_workbook
 
 
 PROTOTYPE_DIRECTORY = Path(__file__).resolve().parents[2] / "prototype"
@@ -83,12 +90,94 @@ def _measurements_from_payload(payload: Dict[str, object]) -> List[Measurement]:
     return measurements
 
 
+def _plot_text(
+    options: Dict[str, object], field: str, default: str, maximum: int
+) -> str:
+    value = options.get(field, default)
+    if not isinstance(value, str):
+        raise DataValidationError(f"plot.{field} 必须是字符串")
+    value = value.strip()
+    if len(value) > maximum:
+        raise DataValidationError(f"plot.{field} 最多支持 {maximum} 个字符")
+    return value
+
+
+def _plot_options_from_payload(payload: Dict[str, object]) -> PlotOptions:
+    options = payload.get("plot", {})
+    if not isinstance(options, dict):
+        raise DataValidationError("plot 必须是对象")
+    title_position = options.get("titlePosition", "top")
+    if title_position not in ("top", "bottom"):
+        raise DataValidationError("plot.titlePosition 必须为 top 或 bottom")
+    show_unknowns = options.get("showUnknowns", False)
+    if not isinstance(show_unknowns, bool):
+        raise DataValidationError("plot.showUnknowns 必须为布尔值")
+    return PlotOptions(
+        title=_plot_text(options, "title", "Calibration curve", 120),
+        title_position=title_position,
+        show_unknowns=show_unknowns,
+        x_label=_plot_text(options, "xLabel", "Concentration", 80),
+        x_unit=_plot_text(options, "xUnit", "", 32),
+        y_label=_plot_text(options, "yLabel", "Response", 80),
+        y_unit=_plot_text(options, "yUnit", "", 32),
+    )
+
+
 def calculate_analysis(payload: Dict[str, object]) -> AnalysisObjects:
     measurements = _measurements_from_payload(payload)
     summaries = summarize_samples(measurements)
     curve = fit_calibration(measurements)
     results = calculate_unknown_results(summaries, curve)
     return measurements, summaries, curve, results
+
+
+def _repetition_measurements_from_payload(
+    payload: Dict[str, object],
+) -> List[RepeatedMeasurement]:
+    records = payload.get("measurements")
+    if not isinstance(records, list) or not records:
+        raise DataValidationError("至少需要一条重复测量记录")
+    if len(records) > MAX_MEASUREMENTS:
+        raise DataValidationError(f"最多支持 {MAX_MEASUREMENTS} 条测量记录")
+
+    measurements = []
+    for index, record in enumerate(records):
+        line = index + 1
+        if not isinstance(record, dict):
+            raise DataValidationError(f"第 {line} 行：测量记录格式无效")
+        sample_id = record.get("sampleId")
+        if not isinstance(sample_id, str) or not sample_id.strip():
+            raise DataValidationError(f"第 {line} 行：样品编号不能为空")
+        value = _parse_number(_field_text(record, "value", line), "测量值", line)
+        measurements.append(RepeatedMeasurement(sample_id.strip(), value))
+    return measurements
+
+
+def calculate_repetition(payload: Dict[str, object]) -> RepetitionAnalysis:
+    measurements = _repetition_measurements_from_payload(payload)
+    method = payload.get("method", "values")
+    unit = payload.get("unit", "")
+    settings = payload.get("titration", {})
+    if not isinstance(settings, dict):
+        raise DataValidationError("titration 必须是对象")
+
+    parameter_names = (
+        TITRATION_PARAMETER_ORDER.get(method, ())
+        if isinstance(method, str)
+        else ()
+    )
+    parameters = {}
+    for name in parameter_names:
+        if name not in settings:
+            continue
+        raw = settings[name]
+        if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
+            raise DataValidationError(f"滴定参数 {name} 必须是有限正数")
+        try:
+            parameters[name] = float(str(raw).strip())
+        except ValueError:
+            raise DataValidationError(f"滴定参数 {name} 必须是有限正数") from None
+    return analyze_repetition(measurements, method, unit, parameters)
 
 
 def _measurement_json(measurement: Measurement) -> Dict[str, object]:
@@ -165,10 +254,55 @@ def analysis_json(objects: AnalysisObjects) -> Dict[str, object]:
     }
 
 
-def workbook_bytes(objects: AnalysisObjects) -> bytes:
+def workbook_bytes(objects: AnalysisObjects, plot_options: PlotOptions) -> bytes:
     with tempfile.TemporaryDirectory(prefix="chemdatanalyzer-") as directory:
         output_path = Path(directory) / "analysis.xlsx"
-        write_analysis_workbook(output_path, *objects)
+        write_analysis_workbook(output_path, *objects, plot_options=plot_options)
+        return output_path.read_bytes()
+
+
+def _repeat_statistics_json(statistics) -> Dict[str, object]:
+    return {
+        "sampleId": statistics.sample_id,
+        "n": statistics.n,
+        "mean": statistics.mean,
+        "sampleVariance": statistics.sample_variance,
+        "stddev": statistics.stddev,
+        "meanUncertainty": statistics.mean_standard_uncertainty,
+        "rsd": statistics.rsd_percent,
+        "reportedResult": statistics.reported_result,
+        "warning": statistics.warning,
+    }
+
+
+def repetition_json(analysis: RepetitionAnalysis) -> Dict[str, object]:
+    return {
+        "method": analysis.method,
+        "unit": analysis.unit,
+        "measurementUnit": analysis.measurement_unit,
+        "resultUnit": analysis.result_unit,
+        "parameters": dict(analysis.parameters),
+        "measurements": [
+            {
+                "sampleId": measurement.sample_id,
+                "value": measurement.value,
+                "resultValue": result.value,
+            }
+            for measurement, result in zip(
+                analysis.measurements, analysis.result_measurements
+            )
+        ],
+        "summaries": [
+            _repeat_statistics_json(item) for item in analysis.measurement_statistics
+        ],
+        "results": [_repeat_statistics_json(item) for item in analysis.results],
+    }
+
+
+def repetition_workbook_bytes(analysis: RepetitionAnalysis) -> bytes:
+    with tempfile.TemporaryDirectory(prefix="chemdatanalyzer-repeat-") as directory:
+        output_path = Path(directory) / "repetition_analysis.xlsx"
+        write_repetition_workbook(output_path, analysis)
         return output_path.read_bytes()
 
 
@@ -219,13 +353,30 @@ class ChemDataAnalyzerRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(404, {"error": "未知 API 路径"})
             return
         try:
-            objects = calculate_analysis(self._read_json())
+            payload = self._read_json()
+            mode = payload.get("mode", "calibration")
+            if mode == "repeat":
+                analysis = calculate_repetition(payload)
+                if path == "/api/analyze":
+                    self._send_json(200, repetition_json(analysis))
+                else:
+                    self._send_bytes(
+                        200,
+                        repetition_workbook_bytes(analysis),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "repetition_analysis.xlsx",
+                    )
+                return
+            if mode != "calibration":
+                raise DataValidationError("mode 必须为 calibration 或 repeat")
+            objects = calculate_analysis(payload)
+            plot_options = _plot_options_from_payload(payload)
             if path == "/api/analyze":
                 self._send_json(200, analysis_json(objects))
             else:
                 self._send_bytes(
                     200,
-                    workbook_bytes(objects),
+                    workbook_bytes(objects, plot_options),
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     "analysis.xlsx",
                 )

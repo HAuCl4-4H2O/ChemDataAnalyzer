@@ -28,6 +28,11 @@ const state = {
   analysis: null,
   analyzedSignature: null,
   selectedResultId: null,
+  analysisKind: "calibration",
+  repeatRows: exampleRepeatRows(),
+  repeatAnalysis: null,
+  repeatAnalyzedSignature: null,
+  repeatErrors: [],
   activeView: "data",
   mode: "local",
   validating: false,
@@ -49,6 +54,12 @@ const elements = {
   sampleCount: document.getElementById("sampleCount"),
   concentrationUnit: document.getElementById("concentrationUnit"),
   responseUnit: document.getElementById("responseUnit"),
+  plotTitleInput: document.getElementById("plotTitleInput"),
+  plotTitlePosition: document.getElementById("plotTitlePosition"),
+  xAxisLabel: document.getElementById("xAxisLabel"),
+  yAxisLabel: document.getElementById("yAxisLabel"),
+  showUnknownPoints: document.getElementById("showUnknownPoints"),
+  unknownLegend: document.getElementById("unknownLegend"),
   analysisStateLabel: document.getElementById("analysisStateLabel"),
   statusDot: document.getElementById("statusDot"),
   statusMessage: document.getElementById("statusMessage"),
@@ -68,18 +79,40 @@ const elements = {
   combinedUncertainty: document.getElementById("combinedUncertainty"),
   budgetRows: document.getElementById("budgetRows"),
   resultWarning: document.getElementById("resultWarning"),
+  repeatTbody: document.getElementById("repeatMeasurementRows"),
+  repeatMethod: document.getElementById("repeatMethod"),
+  repeatUnit: document.getElementById("repeatUnit"),
+  repeatValueHeader: document.getElementById("repeatValueHeader"),
+  repeatRecordCount: document.getElementById("repeatRecordCount"),
+  repeatSampleCount: document.getElementById("repeatSampleCount"),
+  repeatDataEmptyState: document.getElementById("repeatDataEmptyState"),
+  repeatErrorSummary: document.getElementById("repeatErrorSummary"),
+  repeatErrorSummaryTitle: document.getElementById("repeatErrorSummaryTitle"),
+  repeatErrorSummaryList: document.getElementById("repeatErrorSummaryList"),
+  backTitrationFields: document.getElementById("backTitrationFields"),
+  titrantCoefficientLabel: document.getElementById("titrantCoefficientLabel"),
+  repeatFormula: document.getElementById("repeatFormula"),
+  repeatUncertaintyScope: document.getElementById("repeatUncertaintyScope"),
+  repeatSummaryEmpty: document.getElementById("repeatSummaryEmpty"),
+  repeatSummaryContent: document.getElementById("repeatSummaryContent"),
+  repeatSummaryRows: document.getElementById("repeatSummaryRows"),
+  repeatSummaryUnit: document.getElementById("repeatSummaryUnit"),
+  repeatDetailRows: document.getElementById("repeatDetailRows"),
+  repeatDetailValueHeader: document.getElementById("repeatDetailValueHeader"),
+  repeatDetailResultHeader: document.getElementById("repeatDetailResultHeader"),
+  repeatResultUnitLabel: document.getElementById("repeatResultUnitLabel"),
+  repeatResultsEmpty: document.getElementById("repeatResultsEmpty"),
+  repeatResultsContent: document.getElementById("repeatResultsContent"),
+  repeatResultRows: document.getElementById("repeatResultRows"),
+  repeatResultSummary: document.getElementById("repeatResultSummary"),
   exportModal: document.getElementById("exportModal"),
   toastRegion: document.getElementById("toastRegion"),
 };
 
 function dataSignature() {
-  return JSON.stringify({
-    rows: state.rows.map(({ sampleId, sampleType, concentration, response }) => [
-      sampleId, sampleType, concentration, response,
-    ]),
-    concentrationUnit: elements.concentrationUnit.value,
-    responseUnit: elements.responseUnit.value,
-  });
+  return JSON.stringify(state.rows.map(({ sampleId, sampleType, concentration, response }) => [
+    sampleId, sampleType, concentration, response,
+  ]));
 }
 
 function formatNumber(value) {
@@ -166,14 +199,28 @@ function validateMeasurements() {
   return errors;
 }
 
+function plotOptions() {
+  return {
+    title: elements.plotTitleInput.value.trim(),
+    titlePosition: elements.plotTitlePosition.value,
+    showUnknowns: elements.showUnknownPoints.checked,
+    xLabel: elements.xAxisLabel.value.trim(),
+    xUnit: elements.concentrationUnit.value.trim(),
+    yLabel: elements.yAxisLabel.value.trim(),
+    yUnit: elements.responseUnit.value.trim(),
+  };
+}
+
 function analysisPayload() {
   return {
+    mode: "calibration",
     measurements: state.rows.map((row) => ({
       sampleId: row.sampleId,
       sampleType: row.sampleType,
       concentration: row.concentration,
       response: row.response,
     })),
+    plot: plotOptions(),
   };
 }
 
@@ -300,6 +347,10 @@ function renderTable() {
 }
 
 function renderMetadata() {
+  if (state.analysisKind === "repeat") {
+    renderRepetitionMetadata();
+    return;
+  }
   const unique = new Map();
   state.rows.forEach((row) => {
     if (row.sampleId.trim()) unique.set(row.sampleId.trim(), row.sampleType);
@@ -321,6 +372,10 @@ function setStatus(kind, message) {
 }
 
 function refreshState() {
+  if (state.analysisKind === "repeat") {
+    refreshRepetitionState();
+    return;
+  }
   const stale = Boolean(state.analysis && state.analyzedSignature !== dataSignature());
   elements.exportButton.disabled = !state.analysis || stale || state.validating || state.exporting;
   elements.runButton.disabled = state.validating;
@@ -340,19 +395,33 @@ function refreshState() {
 }
 
 function markDirty() {
+  if (state.analysisKind === "repeat") {
+    renderRepetitionMetadata();
+    refreshState();
+    return;
+  }
   renderMetadata();
   refreshState();
 }
 
+function workspacePanelName(view) {
+  if (state.analysisKind === "repeat") {
+    return { data: "repeatData", calibration: "repeatSummary", results: "repeatResults" }[view];
+  }
+  return view;
+}
+
 function switchView(view, focusTab = false) {
   state.activeView = view;
+  const panelView = workspacePanelName(view);
   document.querySelectorAll("[data-panel]").forEach((panel) => {
-    const active = panel.dataset.panel === view;
+    const active = panel.dataset.panel === panelView;
     panel.hidden = !active;
     panel.classList.toggle("active", active);
   });
   document.querySelectorAll("[data-view]").forEach((tab) => {
     const active = tab.dataset.view === view;
+    tab.setAttribute("aria-controls", document.querySelector(`[data-panel="${workspacePanelName(tab.dataset.view)}"]`).id);
     tab.classList.toggle("active", active);
     tab.setAttribute("aria-selected", String(active));
     tab.tabIndex = active ? 0 : -1;
@@ -364,6 +433,7 @@ function clearErrors() {
   state.errors = [];
   elements.errorSummary.hidden = true;
   elements.errorSummaryList.replaceChildren();
+  clearRepetitionErrors();
 }
 
 function showErrors(errors) {
@@ -397,7 +467,11 @@ function showErrors(errors) {
   }
 }
 
-async function runAnalysis({ navigate = true } = {}) {
+function runAnalysis(options = {}) {
+  return state.analysisKind === "repeat" ? runRepetitionAnalysis(options) : runCalibrationAnalysis(options);
+}
+
+async function runCalibrationAnalysis({ navigate = true } = {}) {
   if (state.validating) return;
   state.validating = true;
   clearErrors();
@@ -458,10 +532,10 @@ function renderCalibration() {
   elements.calibrationContent.hidden = !analysis;
   if (!analysis) return;
   const { curve } = analysis;
-  const unit = elements.concentrationUnit.value.trim();
-  const responseUnit = elements.responseUnit.value.trim();
+  const options = plotOptions();
   const equationSign = curve.intercept >= 0 ? "+" : "−";
   const equation = `y = ${formatNumber(curve.slope)}x ${equationSign} ${formatNumber(Math.abs(curve.intercept))}`;
+  document.getElementById("plotTitle").textContent = options.title || "校准曲线";
   document.getElementById("fitEquation").textContent = equation;
   document.getElementById("fitSlope").textContent = formatWithUncertainty(curve.slope, curve.slopeUncertainty);
   document.getElementById("fitIntercept").textContent = formatWithUncertainty(curve.intercept, curve.interceptUncertainty);
@@ -470,25 +544,46 @@ function renderCalibration() {
   document.getElementById("fitResidual").textContent = formatNumber(curve.residualStddev);
   document.getElementById("fitCovariance").textContent = formatNumber(curve.covariance);
   document.getElementById("fitDegrees").textContent = curve.residualDegrees;
-  document.getElementById("fitMinimum").textContent = `${formatNumber(curve.minimum)} ${unit}`.trim();
-  document.getElementById("fitMaximum").textContent = `${formatNumber(curve.maximum)} ${unit}`.trim();
-  document.getElementById("calibrationRangeBadge").textContent = `校准范围 ${formatNumber(curve.minimum)}–${formatNumber(curve.maximum)} ${unit}`.trim();
-  renderPlot(curve, equation, unit, responseUnit);
+  document.getElementById("fitMinimum").textContent = `${formatNumber(curve.minimum)} ${options.xUnit}`.trim();
+  document.getElementById("fitMaximum").textContent = `${formatNumber(curve.maximum)} ${options.xUnit}`.trim();
+  document.getElementById("calibrationRangeBadge").textContent = `校准范围 ${formatNumber(curve.minimum)}–${formatNumber(curve.maximum)} ${options.xUnit}`.trim();
+  elements.unknownLegend.hidden = !options.showUnknowns || !analysis.results.length;
+  renderPlot(analysis, equation, options);
 }
 
-function renderPlot(curve, equation, concentrationUnit, responseUnit) {
+function axisLabel(label, unit) {
+  const name = label || "未命名轴";
+  return unit ? `${name} / (${unit})` : name;
+}
+
+function renderPlot(analysis, equation, options) {
+  const { curve } = analysis;
+  const unknowns = options.showUnknowns ? analysis.results : [];
   const plot = document.getElementById("calibrationPlot");
   plot.replaceChildren();
   const width = 760;
-  const height = 460;
-  const margin = { top: 30, right: 28, bottom: 68, left: 72 };
+  const height = 500;
+  const titleAtBottom = Boolean(options.title) && options.titlePosition === "bottom";
+  const margin = {
+    top: options.title && !titleAtBottom ? 58 : 28,
+    right: 28,
+    bottom: titleAtBottom ? 96 : 68,
+    left: 78,
+  };
   const innerWidth = width - margin.left - margin.right;
   const innerHeight = height - margin.top - margin.bottom;
-  const xRange = curve.maximum - curve.minimum || 1;
-  const xMinimum = curve.minimum - xRange * 0.08;
-  const xMaximum = curve.maximum + xRange * 0.08;
+  const xValues = [curve.minimum, curve.maximum, ...unknowns.map((result) => result.concentration)];
+  const rawXMinimum = Math.min(...xValues);
+  const rawXMaximum = Math.max(...xValues);
+  const xRange = rawXMaximum - rawXMinimum || 1;
+  const xMinimum = rawXMinimum - xRange * 0.08;
+  const xMaximum = rawXMaximum + xRange * 0.08;
   const lineValues = [curve.slope * curve.minimum + curve.intercept, curve.slope * curve.maximum + curve.intercept];
-  const yValues = [...curve.standards.map((row) => row.response), ...lineValues];
+  const yValues = [
+    ...curve.standards.map((row) => row.response),
+    ...lineValues,
+    ...unknowns.map((result) => result.mean),
+  ];
   const rawYMinimum = Math.min(...yValues);
   const rawYMaximum = Math.max(...yValues);
   const yRange = rawYMaximum - rawYMinimum || Math.max(Math.abs(rawYMaximum), 1);
@@ -496,6 +591,15 @@ function renderPlot(curve, equation, concentrationUnit, responseUnit) {
   const yMaximum = rawYMaximum + yRange * 0.12;
   const x = (value) => margin.left + (value - xMinimum) / (xMaximum - xMinimum) * innerWidth;
   const y = (value) => margin.top + innerHeight - (value - yMinimum) / (yMaximum - yMinimum) * innerHeight;
+
+  if (options.title) {
+    plot.append(svgElement("text", {
+      x: width / 2,
+      y: titleAtBottom ? height - 10 : 28,
+      class: "plot-title",
+      "text-anchor": "middle",
+    }, options.title));
+  }
 
   for (let index = 0; index <= 5; index += 1) {
     const xValue = xMinimum + (xMaximum - xMinimum) * index / 5;
@@ -510,9 +614,20 @@ function renderPlot(curve, equation, concentrationUnit, responseUnit) {
 
   plot.append(svgElement("line", { x1: margin.left, y1: margin.top + innerHeight, x2: margin.left + innerWidth, y2: margin.top + innerHeight, class: "plot-axis" }));
   plot.append(svgElement("line", { x1: margin.left, y1: margin.top, x2: margin.left, y2: margin.top + innerHeight, class: "plot-axis" }));
-  plot.append(svgElement("text", { x: margin.left + innerWidth / 2, y: height - 18, class: "plot-label", "text-anchor": "middle" }, `浓度${concentrationUnit ? `（${concentrationUnit}）` : ""}`));
-  const yLabel = svgElement("text", { x: 18, y: margin.top + innerHeight / 2, class: "plot-label", "text-anchor": "middle", transform: `rotate(-90 18 ${margin.top + innerHeight / 2})` }, `响应${responseUnit ? `（${responseUnit}）` : ""}`);
-  plot.append(yLabel);
+  plot.append(svgElement("text", {
+    x: margin.left + innerWidth / 2,
+    y: height - (titleAtBottom ? 45 : 17),
+    class: "plot-label",
+    "text-anchor": "middle",
+  }, axisLabel(options.xLabel || "浓度", options.xUnit)));
+  const yLabelY = margin.top + innerHeight / 2;
+  plot.append(svgElement("text", {
+    x: 18,
+    y: yLabelY,
+    class: "plot-label",
+    "text-anchor": "middle",
+    transform: `rotate(-90 18 ${yLabelY})`,
+  }, axisLabel(options.yLabel || "响应", options.yUnit)));
   plot.append(svgElement("line", { x1: x(curve.minimum), y1: y(lineValues[0]), x2: x(curve.maximum), y2: y(lineValues[1]), class: "plot-fit-line" }));
 
   curve.standards.forEach((row) => {
@@ -521,20 +636,29 @@ function renderPlot(curve, equation, concentrationUnit, responseUnit) {
     plot.append(point);
   });
 
+  unknowns.forEach((result) => {
+    const centerX = x(result.concentration);
+    const centerY = y(result.mean);
+    const size = 7;
+    const point = svgElement("path", {
+      d: `M ${centerX} ${centerY - size} L ${centerX + size} ${centerY} L ${centerX} ${centerY + size} L ${centerX - size} ${centerY} Z`,
+      class: "plot-unknown-point",
+    });
+    point.append(svgElement("title", {}, `${result.sampleId}: (${formatNumber(result.concentration)}, ${formatNumber(result.mean)})`));
+    plot.append(point);
+    plot.append(svgElement("text", {
+      x: centerX + 11,
+      y: centerY - 10,
+      class: "plot-unknown-label",
+    }, result.sampleId));
+  });
+
   const boxX = margin.left + 18;
   const boxY = margin.top + 16;
-  const boxWidth = 252;
-  const boxHeight = curve.slopeUncertainty === null ? 93 : 116;
-  plot.append(svgElement("rect", { x: boxX, y: boxY, width: boxWidth, height: boxHeight, rx: 7, class: "annotation-box" }));
+  plot.append(svgElement("rect", { x: boxX, y: boxY, width: 252, height: 65, rx: 7, class: "annotation-box" }));
   plot.append(svgElement("text", { x: boxX + 14, y: boxY + 25, class: "annotation-title" }, equation));
-  plot.append(svgElement("text", { x: boxX + 14, y: boxY + 48, class: "annotation-text" }, `R² = ${formatNumber(curve.rSquared)}`));
-  if (curve.slopeUncertainty !== null) {
-    plot.append(svgElement("text", { x: boxX + 14, y: boxY + 70, class: "annotation-text" }, `Slope = ${formatWithUncertainty(curve.slope, curve.slopeUncertainty)}`));
-    plot.append(svgElement("text", { x: boxX + 14, y: boxY + 91, class: "annotation-text" }, "± = standard uncertainty"));
-  } else {
-    plot.append(svgElement("text", { x: boxX + 14, y: boxY + 70, class: "annotation-text" }, "回归不确定度：无定义"));
-  }
-  plot.setAttribute("aria-label", `${equation}，R² ${formatNumber(curve.rSquared)}，${curve.pointCount} 个标准测量点`);
+  plot.append(svgElement("text", { x: boxX + 14, y: boxY + 49, class: "annotation-text" }, `R² = ${formatNumber(curve.rSquared)}`));
+  plot.setAttribute("aria-label", `${options.title || "校准曲线"}，${equation}，R² ${formatNumber(curve.rSquared)}，${curve.pointCount} 个标准测量点，${unknowns.length} 个待测样品点`);
 }
 
 function renderResults() {
@@ -692,6 +816,11 @@ function loadExample() {
   state.selectedResultId = null;
   elements.concentrationUnit.value = "mg/L";
   elements.responseUnit.value = "Abs";
+  elements.plotTitleInput.value = "校准曲线";
+  elements.plotTitlePosition.value = "top";
+  elements.xAxisLabel.value = "浓度";
+  elements.yAxisLabel.value = "响应";
+  elements.showUnknownPoints.checked = true;
   clearErrors();
   renderTable();
   renderAnalysis();
@@ -777,6 +906,7 @@ async function importCsv(file) {
 
 function openExportModal() {
   state.previousFocus = document.activeElement;
+  configureExportModal();
   elements.exportModal.hidden = false;
   document.getElementById("downloadExportButton").focus();
 }
@@ -795,13 +925,14 @@ async function exportWorkbook() {
   refreshState();
   let downloaded = false;
   try {
-    const response = await postToBackend("/api/export", analysisPayload());
+    const repeat = state.analysisKind === "repeat";
+    const response = await postToBackend("/api/export", repeat ? repetitionPayload() : analysisPayload());
     if (!response.ok) throw await backendError(response);
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "analysis.xlsx";
+    anchor.download = state.analysisKind === "repeat" ? "repetition_analysis.xlsx" : "analysis.xlsx";
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
@@ -945,7 +1076,18 @@ document.getElementById("closeExportIcon").addEventListener("click", closeExport
 elements.exportModal.addEventListener("click", (event) => {
   if (event.target === elements.exportModal) closeExportModal();
 });
-[elements.concentrationUnit, elements.responseUnit].forEach((input) => input.addEventListener("input", markDirty));
+[
+  elements.plotTitleInput,
+  elements.plotTitlePosition,
+  elements.xAxisLabel,
+  elements.concentrationUnit,
+  elements.yAxisLabel,
+  elements.responseUnit,
+  elements.showUnknownPoints,
+].forEach((input) => {
+  const eventName = input.tagName === "SELECT" || input.type === "checkbox" ? "change" : "input";
+  input.addEventListener(eventName, renderCalibration);
+});
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !elements.exportModal.hidden) {
@@ -972,5 +1114,6 @@ document.addEventListener("keydown", (event) => {
 
 renderTable();
 renderAnalysis();
+initializeRepetition();
 refreshState();
 runAnalysis({ navigate: false });

@@ -1,4 +1,5 @@
 import json
+import math
 import threading
 import unittest
 import urllib.error
@@ -18,6 +19,21 @@ BASIC_PAYLOAD = {
         {"sampleId": "sample_A", "sampleType": "unknown", "concentration": "", "response": "2.4"},
         {"sampleId": "sample_A", "sampleType": "unknown", "concentration": "", "response": "2.6"},
     ]
+}
+REPEAT_PAYLOAD = {
+    "mode": "repeat",
+    "method": "direct",
+    "measurements": [
+        {"sampleId": "sample_A", "value": "10"},
+        {"sampleId": "sample_A", "value": "12"},
+        {"sampleId": "sample_A", "value": "14"},
+    ],
+    "titration": {
+        "analyte_volume": "25",
+        "titrant_concentration": "0.2",
+        "analyte_coefficient": "1",
+        "titrant_coefficient": "2",
+    },
 }
 
 
@@ -93,7 +109,17 @@ class ServerTests(unittest.TestCase):
         self.assertIn("JSON", json.loads(body)["error"])
 
     def test_export_returns_complete_xlsx(self):
-        status, headers, body = self.request("/api/export", BASIC_PAYLOAD)
+        payload = json.loads(json.dumps(BASIC_PAYLOAD))
+        payload["plot"] = {
+            "title": "Fe²⁺浓度-吸光度工作曲线",
+            "titlePosition": "bottom",
+            "showUnknowns": True,
+            "xLabel": "c(Fe²⁺)",
+            "xUnit": "mg·mL⁻¹",
+            "yLabel": "吸光度 A",
+            "yUnit": "",
+        }
+        status, headers, body = self.request("/api/export", payload)
 
         self.assertEqual(status, 200)
         self.assertEqual(body[:4], b"PK\x03\x04")
@@ -109,6 +135,85 @@ class ServerTests(unittest.TestCase):
         self.assertAlmostEqual(workbook["Results"]["E2"].value, 1.0)
         self.assertAlmostEqual(workbook["Results"]["F2"].value, 0.05)
         self.assertEqual(len(workbook["Plot"]._images), 1)
+        workbook.close()
+
+    def test_invalid_plot_options_return_422(self):
+        payload = json.loads(json.dumps(BASIC_PAYLOAD))
+        payload["plot"] = {"titlePosition": "middle"}
+
+        status, _, body = self.request("/api/export", payload)
+
+        self.assertEqual(status, 422)
+        self.assertIn("titlePosition", json.loads(body)["error"])
+
+    def test_repeat_analyze_direct_titration(self):
+        status, _, body = self.request("/api/analyze", REPEAT_PAYLOAD)
+        analysis = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(analysis["method"], "direct")
+        self.assertEqual(analysis["measurementUnit"], "mL")
+        self.assertEqual(analysis["resultUnit"], "mol/L")
+        self.assertAlmostEqual(analysis["summaries"][0]["mean"], 12.0)
+        self.assertAlmostEqual(analysis["results"][0]["mean"], 0.048)
+        self.assertAlmostEqual(
+            analysis["results"][0]["meanUncertainty"],
+            0.004 * 2.0 / math.sqrt(3.0),
+        )
+        self.assertEqual(len(analysis["measurements"]), 3)
+
+    def test_repeat_analyze_back_titration(self):
+        payload = json.loads(json.dumps(REPEAT_PAYLOAD))
+        payload["method"] = "back"
+        payload["titration"].update(
+            {
+                "titrant_concentration": "0.1",
+                "excess_concentration": "0.1",
+                "excess_volume": "50",
+                "excess_primary_coefficient": "2",
+                "excess_back_coefficient": "1",
+                "titrant_coefficient": "1",
+            }
+        )
+
+        status, _, body = self.request("/api/analyze", payload)
+        analysis = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(analysis["method"], "back")
+        self.assertAlmostEqual(analysis["results"][0]["mean"], 0.076)
+        self.assertAlmostEqual(analysis["results"][0]["stddev"], 0.004)
+        self.assertAlmostEqual(
+            analysis["results"][0]["meanUncertainty"], 0.004 / math.sqrt(3.0)
+        )
+
+    def test_repeat_ignores_irrelevant_hidden_titration_fields(self):
+        payload = json.loads(json.dumps(REPEAT_PAYLOAD))
+        payload["titration"]["excess_concentration"] = ""
+
+        status, _, body = self.request("/api/analyze", payload)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["method"], "direct")
+
+    def test_repeat_export_returns_traceable_xlsx(self):
+        status, headers, body = self.request("/api/export", REPEAT_PAYLOAD)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body[:4], b"PK\x03\x04")
+        self.assertEqual(
+            headers["Content-Disposition"],
+            'attachment; filename="repetition_analysis.xlsx"',
+        )
+        workbook = load_workbook(BytesIO(body), data_only=True)
+        self.assertEqual(
+            workbook.sheetnames, ["Measurements", "Summary", "Results", "Settings"]
+        )
+        self.assertEqual(workbook.active.title, "Results")
+        self.assertAlmostEqual(workbook["Measurements"]["E2"].value, 0.04)
+        self.assertAlmostEqual(workbook["Results"]["C2"].value, 0.048)
+        self.assertEqual(workbook["Results"]["H2"].value, "mol/L")
+        self.assertIn("±", workbook["Results"]["I2"].value)
         workbook.close()
 
 

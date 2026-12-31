@@ -7,6 +7,13 @@ from .calibration import (
     fit_calibration,
 )
 from .data import DataValidationError, Measurement, read_measurements
+from .repetition import (
+    RepeatedMeasurement,
+    RepeatStatistics,
+    RepetitionAnalysis,
+    analyze_repetition,
+    summarize_repeated_values,
+)
 from .stats import SampleSummary, summarize_samples
 
 __all__ = [
@@ -14,11 +21,16 @@ __all__ = [
     "CalibrationError",
     "DataValidationError",
     "Measurement",
+    "RepeatedMeasurement",
+    "RepeatStatistics",
+    "RepetitionAnalysis",
     "SampleSummary",
     "UncertaintyContribution",
     "UnknownResult",
+    "analyze_repetition",
     "calculate_unknown_results",
     "fit_calibration",
     "read_measurements",
+    "summarize_repeated_values",
     "summarize_samples",
 ]

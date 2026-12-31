@@ -72,6 +72,7 @@ class CliTests(unittest.TestCase):
         self.assertAlmostEqual(response_row["variance_contribution"], 0.0025)
         self.assertAlmostEqual(response_row["variance_fraction"], 1.0)
         self.assertEqual(len(workbook["Plot"]._images), 1)
+        self.assertEqual(workbook.active.title, "Plot")
         workbook.close()
 
     def test_formula_like_sample_id_remains_text(self):

@@ -8,7 +8,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from .calibration import CalibrationCurve, UnknownResult
 from .data import Measurement
-from .plotting import plot_calibration
+from .plotting import PlotOptions, plot_calibration
+from .repetition import RepetitionAnalysis
 from .stats import SampleSummary
 
 
@@ -91,8 +92,10 @@ def write_analysis_workbook(
     summaries: Iterable[SampleSummary],
     curve: CalibrationCurve,
     results: Iterable[UnknownResult],
+    plot_options: PlotOptions = PlotOptions(),
 ) -> None:
     output_path = Path(output_path)
+    results = list(results)
     workbook = Workbook()
     workbook.remove(workbook.active)
     workbook.properties.title = "ChemDataAnalyzer analysis"
@@ -177,15 +180,128 @@ def write_analysis_workbook(
 
     plot_buffer = BytesIO()
     try:
-        plot_calibration(measurements, curve, plot_buffer)
+        plot_calibration(
+            measurements, curve, plot_buffer, results=results, options=plot_options
+        )
         plot_buffer.seek(0)
         image = Image(plot_buffer)
         image.width = 1000
         image.height = 600
         plot_sheet = workbook.create_sheet("Plot")
         plot_sheet.sheet_view.showGridLines = False
+        plot_sheet.sheet_view.zoomScale = 60
         plot_sheet.add_image(image, "A1")
+        workbook.active = workbook.sheetnames.index("Plot")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         workbook.save(output_path)
     finally:
         plot_buffer.close()
+
+
+REPEAT_STATISTIC_FIELDS = (
+    "sample_id",
+    "n",
+    "mean",
+    "sample_variance",
+    "stddev",
+    "mean_standard_uncertainty",
+    "rsd_percent",
+)
+PARAMETER_UNITS = {
+    "analyte_volume": "mL",
+    "titrant_concentration": "mol/L",
+    "excess_concentration": "mol/L",
+    "excess_volume": "mL",
+}
+
+
+def write_repetition_workbook(
+    output_path: Union[str, Path], analysis: RepetitionAnalysis
+) -> None:
+    output_path = Path(output_path)
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    workbook.properties.title = "ChemDataAnalyzer repeated measurements"
+    workbook.properties.subject = "± values are one-fold standard uncertainties"
+
+    _append_table(
+        workbook,
+        "Measurements",
+        (
+            "record_number",
+            "sample_id",
+            "measured_value",
+            "measured_unit",
+            "result_value",
+            "result_unit",
+        ),
+        (
+            (
+                index,
+                measurement.sample_id,
+                measurement.value,
+                analysis.measurement_unit,
+                result.value,
+                analysis.result_unit,
+            )
+            for index, (measurement, result) in enumerate(
+                zip(analysis.measurements, analysis.result_measurements), start=1
+            )
+        ),
+    )
+
+    for title, statistics, unit in (
+        ("Summary", analysis.measurement_statistics, analysis.measurement_unit),
+        ("Results", analysis.results, analysis.result_unit),
+    ):
+        fields = REPEAT_STATISTIC_FIELDS
+        rows = [
+            (
+                item.sample_id,
+                item.n,
+                item.mean,
+                item.sample_variance,
+                item.stddev,
+                item.mean_standard_uncertainty,
+                item.rsd_percent,
+            )
+            for item in statistics
+        ]
+        if title == "Results":
+            fields += ("unit", "reported_result", "warning")
+            rows = [
+                row + (unit, item.reported_result, item.warning)
+                for row, item in zip(rows, statistics)
+            ]
+        else:
+            fields += ("unit",)
+            rows = [row + (unit,) for row in rows]
+        _append_table(workbook, title, fields, rows)
+
+    formula = {
+        "values": "mean ± u(mean), where u(mean) = s / sqrt(n)",
+        "direct": "c(A) = (a/b) * c(T) * V(T) / V(A)",
+        "back": (
+            "c(A) = (a/b1) * [c(B)V(B) - (b2/t)c(T)V(T)] / V(A)"
+        ),
+    }[analysis.method]
+    settings_rows = [
+        ("method", analysis.method, ""),
+        ("formula", formula, ""),
+        ("uncertainty_scope", "repeated measured values only", ""),
+    ]
+    if analysis.method == "values":
+        settings_rows.append(("measured_value_unit", analysis.unit, ""))
+    settings_rows.extend(
+        (name, value, PARAMETER_UNITS.get(name, ""))
+        for name, value in analysis.parameters
+    )
+    _append_table(
+        workbook,
+        "Settings",
+        ("item", "value", "unit"),
+        settings_rows,
+    )
+    workbook.active = workbook.sheetnames.index("Results")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    workbook.save(output_path)
