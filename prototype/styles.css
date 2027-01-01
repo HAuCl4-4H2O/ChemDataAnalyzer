@@ -2167,6 +2167,19 @@ table {
   border-color: var(--danger);
 }
 
+.field-group {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
 .formula-block {
   display: grid;
   gap: 7px;
@@ -2188,6 +2201,13 @@ table {
   line-height: 1.7;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.formula-block p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.7;
 }
 
 .repeat-measurement-table {
@@ -2271,6 +2291,376 @@ table {
   .repeat-settings-grid,
   .repeat-result-notes {
     grid-template-columns: 1fr;
+  }
+}
+
+.solid-formula-fields {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #2a4c47;
+  border-radius: 7px;
+  background: #142824;
+}
+
+.formula-field {
+  display: grid;
+  gap: 6px;
+}
+
+.formula-field > label {
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.formula-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+}
+
+.formula-input-row .button {
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+
+#chemicalFormula {
+  font-family: "Cambria Math", "Segoe UI", sans-serif;
+  font-size: 15px;
+}
+
+.molar-mass-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.molar-mass-readout strong {
+  color: #c4f4e9;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+#formulaCalculationStatus {
+  margin: 0;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.formula-error {
+  color: #ffb4b4 !important;
+}
+
+.chemistry-modal {
+  width: min(1160px, 100%);
+}
+
+.chemistry-intro {
+  margin-bottom: 14px !important;
+}
+
+.formula-builder-bar {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 110px auto;
+  align-items: end;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+}
+
+.formula-builder-bar label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.formula-builder-bar input {
+  width: 100%;
+  height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 14px;
+}
+
+#formulaBuilderInput {
+  font-family: "Cambria Math", "Segoe UI", sans-serif;
+  font-size: 18px;
+}
+
+.formula-builder-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.formula-builder-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.periodic-table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.periodic-group-labels,
+.periodic-table-grid {
+  display: grid;
+  grid-template-columns: repeat(18, minmax(46px, 1fr));
+  gap: 4px;
+  min-width: 950px;
+}
+
+.periodic-group-labels {
+  margin-bottom: 4px;
+  color: var(--subtle);
+  font-size: 9px;
+  text-align: center;
+}
+
+.periodic-table-grid {
+  grid-template-rows: repeat(7, minmax(49px, auto)) 10px repeat(2, minmax(49px, auto));
+}
+
+.periodic-table-grid.periodic-table-status {
+  display: block;
+  min-width: 0;
+  padding: 24px 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.element-cell {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 3px 4px;
+  border: 1px solid #354752;
+  border-radius: 4px;
+  background: #19252c;
+  color: var(--text-soft);
+  text-align: left;
+}
+
+.element-cell:hover,
+.element-cell:focus-visible {
+  z-index: 1;
+  border-color: var(--accent-bright);
+  background: #1d3b37;
+  color: #d6fff5;
+}
+
+.element-number {
+  color: var(--subtle);
+  font-size: 8px;
+}
+
+.element-cell strong {
+  align-self: center;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.element-name {
+  color: var(--muted);
+  font-size: 8px;
+  text-align: center;
+}
+
+.f-block-marker,
+.f-block-label {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  color: var(--subtle);
+  font-size: 8px;
+  text-align: center;
+}
+
+#selectedElementFeedback {
+  min-height: 32px;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.formula-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.formula-side-panel section {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+}
+
+.formula-side-panel h3 {
+  margin: 0 0 9px;
+  font-size: 12px;
+}
+
+#formulaPresets {
+  display: grid;
+  gap: 6px;
+}
+
+.formula-preset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 10px;
+  text-align: left;
+}
+
+.formula-preset:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.formula-preset code {
+  color: #c4f4e9;
+  font-size: 11px;
+}
+
+#hydrateShortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+#hydrateShortcuts .button {
+  min-height: 29px;
+  padding: 4px 7px;
+  font-size: 10px;
+}
+
+#builderMolarMass {
+  display: grid;
+  gap: 8px;
+  min-height: 50px;
+  color: #c4f4e9;
+}
+
+.builder-formula-preview {
+  font-family: "Cambria Math", "Segoe UI", sans-serif;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+#builderMolarMass strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+#builderCalculationStatus {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+#formulaComponents {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+#formulaComponents > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+#formulaComponents > div > span:last-child {
+  grid-column: 1 / -1;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.chemistry-note {
+  margin: 14px 0 0;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.chemistry-modal .modal-actions {
+  justify-content: space-between;
+}
+
+@media (max-width: 860px) {
+  .formula-builder-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .formula-side-panel {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .formula-side-panel section:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .chemistry-modal {
+    max-height: calc(100vh - 16px);
+  }
+
+  .formula-builder-bar {
+    grid-template-columns: 1fr 90px;
+  }
+
+  .formula-builder-actions {
+    grid-column: 1 / -1;
+  }
+
+  .formula-side-panel {
+    display: flex;
+  }
+
+  .formula-input-row {
+    grid-template-columns: 1fr;
+  }
+
+  .chemistry-modal .modal-actions {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 

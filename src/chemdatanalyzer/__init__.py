@@ -6,6 +6,13 @@ from .calibration import (
     calculate_unknown_results,
     fit_calibration,
 )
+from .chemistry import (
+    ELEMENTS,
+    Element,
+    FormulaComponent,
+    MolarMass,
+    calculate_molar_mass,
+)
 from .data import DataValidationError, Measurement, read_measurements
 from .repetition import (
     RepeatedMeasurement,
@@ -20,7 +27,11 @@ __all__ = [
     "CalibrationCurve",
     "CalibrationError",
     "DataValidationError",
+    "ELEMENTS",
+    "Element",
+    "FormulaComponent",
     "Measurement",
+    "MolarMass",
     "RepeatedMeasurement",
     "RepeatStatistics",
     "RepetitionAnalysis",
@@ -28,6 +39,7 @@ __all__ = [
     "UncertaintyContribution",
     "UnknownResult",
     "analyze_repetition",
+    "calculate_molar_mass",
     "calculate_unknown_results",
     "fit_calibration",
     "read_measurements",

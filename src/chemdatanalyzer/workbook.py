@@ -212,6 +212,7 @@ PARAMETER_UNITS = {
     "titrant_concentration": "mol/L",
     "excess_concentration": "mol/L",
     "excess_volume": "mL",
+    "molar_mass": "g/mol",
 }
 
 
@@ -234,6 +235,8 @@ def write_repetition_workbook(
             "measured_unit",
             "result_value",
             "result_unit",
+            "sample_mass",
+            "sample_mass_unit",
         ),
         (
             (
@@ -243,6 +246,8 @@ def write_repetition_workbook(
                 analysis.measurement_unit,
                 result.value,
                 analysis.result_unit,
+                measurement.mass,
+                "g" if measurement.mass is not None else "",
             )
             for index, (measurement, result) in enumerate(
                 zip(analysis.measurements, analysis.result_measurements), start=1
@@ -284,6 +289,13 @@ def write_repetition_workbook(
         "back": (
             "c(A) = (a/b1) * [c(B)V(B) - (b2/t)c(T)V(T)] / V(A)"
         ),
+        "solid": (
+            "w(A) / % = (a/b) * c(T) * V(T) * M(A) * 100 / "
+            "(1000 * m(sample))"
+        ),
+        "standardize": (
+            "c(T) = (b/a) * m(S) * 1000 / (M(S) * V(T))"
+        ),
     }[analysis.method]
     settings_rows = [
         ("method", analysis.method, ""),
@@ -292,6 +304,8 @@ def write_repetition_workbook(
     ]
     if analysis.method == "values":
         settings_rows.append(("measured_value_unit", analysis.unit, ""))
+    if analysis.chemical_formula:
+        settings_rows.append(("chemical_formula", analysis.chemical_formula, ""))
     settings_rows.extend(
         (name, value, PARAMETER_UNITS.get(name, ""))
         for name, value in analysis.parameters

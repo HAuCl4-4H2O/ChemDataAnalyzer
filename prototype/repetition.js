@@ -2,7 +2,10 @@ const REPETITION_METHOD_LABELS = {
   values: "仅统计测量值",
   direct: "直接滴定",
   back: "返滴定",
+  solid: "固体质量分数",
+  standardize: "固体基准物标定",
 };
+const SOLID_METHODS = ["solid", "standardize"];
 const REPETITION_FIELD_IDS = {
   analyte_volume: "analyteVolume",
   titrant_concentration: "titrantConcentration",
@@ -19,6 +22,52 @@ const REPETITION_REQUIRED_FIELDS = {
     "analyte_volume", "titrant_concentration", "excess_concentration", "excess_volume",
     "analyte_coefficient", "excess_primary_coefficient", "excess_back_coefficient", "titrant_coefficient",
   ],
+  solid: ["titrant_concentration", "analyte_coefficient", "titrant_coefficient"],
+  standardize: ["analyte_coefficient", "titrant_coefficient"],
+};
+const REPETITION_EXPLANATIONS = {
+  values: {
+    reaction: "",
+    analyteCoefficient: "",
+    titrantCoefficient: "",
+    legend: "xᵢ 第 i 次测量值 · n 测量次数 · s 样本标准差 · u(mean) 平均值标准不确定度。",
+  },
+  direct: {
+    reaction: "a A + b T → 产物",
+    analyteCoefficient: "a：反应式中待测物 A 的系数。",
+    titrantCoefficient: "b：反应式中滴定液 T 的系数。",
+    legend: "A 待测物 · T 滴定液 · c 浓度（mol/L）· V 体积（mL）；a、b 是反应式系数，按最简整数比填写。",
+  },
+  back: {
+    reaction: "主反应 a A + b₁ B；返滴反应 b₂ B + t T",
+    analyteCoefficient: "a：主反应中待测物 A 的系数。",
+    titrantCoefficient: "t：返滴反应中返滴定剂 T 的系数。",
+    legend: "A 待测物 · B 先加入的过量试剂 · T 返滴定剂 · c 浓度（mol/L）· V 体积（mL）；a、b₁、b₂、t 是各反应式中的系数。",
+  },
+  solid: {
+    reaction: "a A + b T → 产物",
+    analyteCoefficient: "a：反应式中固体待测物 A 的系数。",
+    titrantCoefficient: "b：反应式中滴定液 T 的系数。",
+    legend: "A 固体待测物 · T 滴定液 · c(T) 滴定液浓度（mol/L）· V(T) 滴定体积（mL）· M(A) 摩尔质量（g/mol）· m(sample) 该行称样质量（g）。",
+  },
+  standardize: {
+    reaction: "a S + b T → 产物",
+    analyteCoefficient: "a：反应式中基准物 S 的系数。",
+    titrantCoefficient: "b：反应式中滴定液 T 的系数。",
+    legend: "S 固体基准物 · T 待标定的滴定液 · m(S) 该行基准物质量（g）· M(S) 摩尔质量（g/mol）· V(T) 滴定体积（mL）。",
+  },
+};
+const SOLID_SPECIES = {
+  solid: {
+    formulaHint: "待测固体 A 的化学式，只用于由 Python 计算摩尔质量 M(A)，不推断反应式或系数。",
+    molarMassLabel: "摩尔质量 M(A)",
+    massHeader: "称样质量 m(A) / g ",
+  },
+  standardize: {
+    formulaHint: "基准物 S 的化学式，只用于由 Python 计算摩尔质量 M(S)，不推断反应式或系数。",
+    molarMassLabel: "摩尔质量 M(S)",
+    massHeader: "基准物质量 m(S) / g ",
+  },
 };
 
 function exampleRepeatRows() {
@@ -26,12 +75,13 @@ function exampleRepeatRows() {
     ["sample_A", "12.00"],
     ["sample_A", "11.98"],
     ["sample_A", "12.02"],
-  ].map(([sampleId, value]) => ({ id: nextRowId++, sampleId, value }));
+  ].map(([sampleId, value]) => ({ id: nextRowId++, sampleId, value, mass: "" }));
 }
 
 function repetitionPayload() {
   const method = elements.repeatMethod.value;
-  const titration = {};
+  const solid = SOLID_METHODS.includes(method);
+  const titration = { chemical_formula: solid ? elements.chemicalFormula.value.trim() : "" };
   Object.entries(REPETITION_FIELD_IDS).forEach(([field, id]) => {
     titration[field] = document.getElementById(id).value;
   });
@@ -39,7 +89,11 @@ function repetitionPayload() {
     mode: "repeat",
     method,
     unit: elements.repeatUnit.value.trim(),
-    measurements: state.repeatRows.map((row) => ({ sampleId: row.sampleId, value: row.value })),
+    measurements: state.repeatRows.map((row) => ({
+      sampleId: row.sampleId,
+      value: row.value,
+      ...(solid ? { mass: row.mass } : {}),
+    })),
     titration,
   };
 }
@@ -48,7 +102,10 @@ function repeatDataSignature() {
   const payload = repetitionPayload();
   if (payload.method !== "values") {
     const required = REPETITION_REQUIRED_FIELDS[payload.method];
-    payload.titration = Object.fromEntries(required.map((field) => [field, payload.titration[field]]));
+    payload.titration = Object.fromEntries([
+      ...(SOLID_METHODS.includes(payload.method) ? ["chemical_formula"] : []),
+      ...required,
+    ].map((field) => [field, payload.titration[field]]));
   } else {
     payload.titration = {};
   }
@@ -58,6 +115,7 @@ function repeatDataSignature() {
 function validateRepetition() {
   const errors = [];
   const method = elements.repeatMethod.value;
+  const solid = SOLID_METHODS.includes(method);
   if (!state.repeatRows.length) {
     errors.push({ global: true, message: "至少需要一条重复测量记录。" });
     return errors;
@@ -75,7 +133,18 @@ function validateRepetition() {
     } else if (method !== "values" && value <= 0) {
       errors.push({ rowId: row.id, field: "value", message: `第 ${line} 行：滴定体积必须大于零。` });
     }
+    if (solid) {
+      const mass = finiteNumber(row.mass);
+      if (!String(row.mass ?? "").trim()) {
+        errors.push({ rowId: row.id, field: "mass", message: `第 ${line} 行：称样质量不能为空。` });
+      } else if (mass === null || mass <= 0) {
+        errors.push({ rowId: row.id, field: "mass", message: `第 ${line} 行：称样质量必须是有限正数，单位为 g。` });
+      }
+    }
   });
+  if (solid && !elements.chemicalFormula.value.trim()) {
+    errors.push({ global: true, settingId: "chemicalFormula", message: "请填写固体化学式，或通过元素周期表搭建。" });
+  }
   if (method !== "values") {
     REPETITION_REQUIRED_FIELDS[method].forEach((field) => {
       const id = REPETITION_FIELD_IDS[field];
@@ -90,19 +159,48 @@ function validateRepetition() {
 
 function renderRepetitionSettings() {
   const method = elements.repeatMethod.value;
+  const solid = SOLID_METHODS.includes(method);
   document.querySelectorAll(".repeat-values-only").forEach((node) => { node.hidden = method !== "values"; });
   document.querySelectorAll(".repeat-titration-only").forEach((node) => { node.hidden = method === "values"; });
   elements.backTitrationFields.hidden = method !== "back";
+  elements.solidFormulaFields.hidden = !solid;
+  elements.analyteVolumeField.hidden = solid;
+  elements.titrantConcentrationField.hidden = method === "standardize";
+  document.getElementById("loadRepeatExampleButton").hidden = solid;
+  document.getElementById("loadSolidExampleButton").hidden = !solid;
   elements.repeatValueHeader.textContent = method === "values" ? "测量值" : "滴定液体积 / mL";
+  elements.repeatMassHeader.hidden = !solid;
+  elements.analyteCoefficientLabel.firstChild.textContent = method === "standardize" ? "基准物反应系数 a" : solid ? "固体待测物反应系数 a" : "待测物反应系数 a";
   elements.titrantCoefficientLabel.firstChild.textContent = method === "back" ? "返滴定剂反应系数 t" : "滴定液反应系数 b";
   elements.repeatFormula.textContent = {
     values: "mean = Σxᵢ/n；s = √[Σ(xᵢ − mean)²/(n − 1)]；u(mean) = s/√n",
     direct: "c(A) = (a/b) · c(T) · V(T) / V(A)",
     back: "c(A) = (a/b₁) · [c(B)V(B) − (b₂/t)c(T)V(T)] / V(A)",
+    solid: "w(A)/% = (a/b) · c(T) · V(T) · M(A) · 100 / [1000 · m(sample)]",
+    standardize: "c(T) = (b/a) · m(S) · 1000 / [M(S) · V(T)]",
   }[method];
+  const explanation = REPETITION_EXPLANATIONS[method];
+  elements.analyteCoefficientHint.textContent = explanation.analyteCoefficient;
+  elements.titrantCoefficientHint.textContent = explanation.titrantCoefficient;
+  elements.repeatReaction.textContent = explanation.reaction;
+  elements.repeatReactionLabel.hidden = method === "values";
+  elements.repeatReaction.hidden = method === "values";
+  elements.repeatSymbolLegend.textContent = explanation.legend;
+  if (solid) {
+    elements.chemicalFormulaHint.textContent = SOLID_SPECIES[method].formulaHint;
+    elements.molarMassLabel.textContent = SOLID_SPECIES[method].molarMassLabel;
+    elements.repeatMassHeader.firstChild.textContent = SOLID_SPECIES[method].massHeader;
+  }
   elements.repeatUncertaintyScope.textContent = method === "values"
     ? "测量值按原单位统计，可填写单位。± 仅表示平行测量的平均值标准不确定度，不是 95% 置信区间。"
-    : "体积均以 mL 输入，浓度以 mol/L 输出。± 仅包含平行测量的重复性；尚未计入滴定液标定、移液和定容等不确定度。";
+    : solid
+      ? "质量以 g、体积以 mL、摩尔质量以 g/mol 输入或计算。± 仅来自滴定体积重复性；称样质量、摩尔质量和化学计量参数暂按精确值处理。"
+      : "体积均以 mL 输入，浓度以 mol/L 输出。± 仅包含平行测量的重复性；尚未计入滴定液标定、移液和定容等不确定度。";
+  document.getElementById("repeatUncertaintyTitle").textContent = solid ? "固体参数的不确定度范围" : "滴定不确定度范围";
+  document.getElementById("repeatUncertaintyNote").textContent = solid
+    ? "当前 u 为换算结果的 s/√n，不包含天平称量、原子量、滴定液浓度（质量分数法）或其他系统来源；摩尔质量只用于化学计量换算。"
+    : "化学计量系数、滴定液浓度、取样体积和过量试剂参数暂按精确值处理；需要完整测量不确定度时还应另行纳入其来源。";
+  scheduleMainMolarMass({ immediate: true });
   renderRepetitionTable();
 }
 
@@ -125,16 +223,18 @@ function renderRepetitionTable() {
     number.className = "row-number";
     number.textContent = index + 1;
     tr.append(number);
-    ["sampleId", "value"].forEach((field) => {
+    const fields = ["sampleId", "value", ...(SOLID_METHODS.includes(elements.repeatMethod.value) ? ["mass"] : [])];
+    const labels = { sampleId: "样品编号", value: "测量值", mass: "称样质量，单位 g" };
+    fields.forEach((field) => {
       const cell = document.createElement("td");
       const input = document.createElement("input");
       input.className = "cell-input";
-      input.value = row[field];
+      input.value = row[field] ?? "";
       input.dataset.repeatField = field;
       input.dataset.rowId = row.id;
-      input.inputMode = field === "value" ? "decimal" : "text";
-      input.placeholder = field === "value" ? "有限数值" : "例如 sample_A";
-      input.setAttribute("aria-label", `${field === "value" ? "测量值" : "样品编号"}，第 ${index + 1} 行`);
+      input.inputMode = field === "sampleId" ? "text" : "decimal";
+      input.placeholder = { sampleId: "例如 sample_A", value: "有限数值", mass: "如 0.2000" }[field];
+      input.setAttribute("aria-label", `${labels[field]}，第 ${index + 1} 行`);
       const error = rowErrors.find((item) => item.field === field);
       if (error) {
         input.classList.add("invalid");
@@ -240,8 +340,14 @@ function renderRepetitionAnalysis() {
   const resultUnit = analysis.resultUnit || "无单位";
   elements.repeatSummaryUnit.textContent = `单位：${measurementUnit}`;
   elements.repeatResultUnitLabel.textContent = `结果单位：${resultUnit}`;
+  const solid = SOLID_METHODS.includes(analysis.method);
+  elements.repeatDetailMassHeader.hidden = !solid;
+  elements.repeatDetailMassHeader.textContent = analysis.method === "standardize" ? "基准物质量 / g" : "称样质量 / g";
   elements.repeatDetailValueHeader.textContent = analysis.method === "values" ? `测量值${analysis.measurementUnit ? ` / ${measurementUnit}` : ""}` : "滴定体积 / mL";
-  elements.repeatDetailResultHeader.textContent = `${analysis.method === "values" ? "统计输入值" : "单次浓度"}${analysis.resultUnit ? ` / ${resultUnit}` : ""}`;
+  elements.repeatDetailResultHeader.textContent = `${analysis.method === "values" ? "统计输入值" : analysis.method === "solid" ? "单次质量分数" : "单次浓度"}${analysis.resultUnit ? ` / ${resultUnit}` : ""}`;
+  if (solid) {
+    elements.molarMassValue.textContent = `${formatNumber(analysis.parameters.molar_mass)} g/mol`;
+  }
   elements.repeatSummaryRows.replaceChildren();
   analysis.summaries.forEach((item) => {
     appendRepetitionCells(elements.repeatSummaryRows, [
@@ -254,7 +360,11 @@ function renderRepetitionAnalysis() {
   elements.repeatDetailRows.replaceChildren();
   analysis.measurements.forEach((item, index) => {
     appendRepetitionCells(elements.repeatDetailRows, [
-      index + 1, item.sampleId, formatNumber(item.value), formatNumber(item.resultValue),
+      index + 1,
+      item.sampleId,
+      formatNumber(item.value),
+      ...(solid ? [formatNumber(item.mass)] : []),
+      formatNumber(item.resultValue),
     ], { 1: "sample-id-cell" });
   });
 
@@ -322,6 +432,25 @@ function loadRepetitionExample() {
   runRepetitionAnalysis({ navigate: false });
 }
 
+function loadSolidRepetitionExample() {
+  if (state.repeatRows.length && !window.confirm("载入固体示例将替换当前重复测量记录，是否继续？")) return;
+  const standardize = elements.repeatMethod.value === "standardize";
+  state.repeatRows = (standardize
+    ? [["20.00", "0.1060"], ["19.98", "0.1060"], ["20.02", "0.1060"]]
+    : [["12.00", "0.2000"], ["11.98", "0.2000"], ["12.02", "0.2000"]]
+  ).map(([value, mass]) => ({ id: nextRowId++, sampleId: "sample_A", value, mass }));
+  state.repeatAnalysis = null;
+  state.repeatAnalyzedSignature = null;
+  elements.chemicalFormula.value = "Na2CO3";
+  elements.titrantConcentration.value = "0.1000";
+  elements.analyteCoefficient.value = "1";
+  elements.titrantCoefficient.value = "2";
+  clearErrors();
+  renderRepetitionSettings();
+  renderRepetitionAnalysis();
+  runRepetitionAnalysis({ navigate: false });
+}
+
 function switchAnalysisKind(kind) {
   if (state.validating || !['calibration', 'repeat'].includes(kind)) return;
   state.analysisKind = kind;
@@ -335,7 +464,7 @@ function switchAnalysisKind(kind) {
   document.getElementById("secondTabText").textContent = repeat ? "统计汇总" : "校准曲线";
   document.getElementById("resultsTabText").textContent = repeat ? "最终结果" : "结果与不确定度";
   document.getElementById("prototypeDescription").textContent = repeat
-    ? "独立重复测量模式支持纯数值统计、直接滴定和返滴定，并导出可追溯的 XLSX 工作簿。"
+    ? "支持纯数值统计、直接/返滴定、固体质量分数和固体基准物标定，并导出可追溯的 XLSX 工作簿。"
     : "数据由本机 Python 后端处理；导出包含完整结果与校准图的 XLSX 工作簿。";
   if (repeat) {
     renderRepetitionSettings();
@@ -350,15 +479,16 @@ function switchAnalysisKind(kind) {
 
 function configureExportModal() {
   const repeat = state.analysisKind === "repeat";
+  const solid = repeat && SOLID_METHODS.includes(elements.repeatMethod.value);
   const sheets = repeat ? [
-    ["Measurements", "逐次原始测量值、单位和换算结果"],
+    ["Measurements", solid ? "逐次滴定体积、称样质量（g）和换算结果" : "逐次原始测量值、单位和换算结果"],
     ["Summary", "原始记录的均值、方差、标准差、u(平均值) 和 RSD"],
-    ["Results", "各样品最终结果、a ± b、单位和统计警告"],
-    ["Settings", "滴定方法、化学计量系数、浓度、体积和不确定度范围"],
+    ["Results", solid ? "各样品质量分数或标定浓度、结果 ± u、单位和统计警告" : "各样品最终结果 ± u、单位和统计警告"],
+    ["Settings", solid ? "化学式、Python 计算的摩尔质量、化学计量系数和不确定度范围" : "滴定方法、化学计量系数、浓度、体积和不确定度范围"],
   ] : [
     ["Summary", "重复测量统计与平均值标准不确定度"],
     ["Calibration", "拟合参数、协方差、R² 与校准范围"],
-    ["Results", "未知样品浓度、a ± b 结果与外推警告"],
+    ["Results", "未知样品浓度、结果 ± u 与外推警告"],
     ["Uncertainty", "灵敏系数、方差贡献及贡献比例"],
     ["Plot", "嵌入的校准曲线 PNG 图像"],
   ];
@@ -367,7 +497,9 @@ function configureExportModal() {
   document.getElementById("exportFileName").textContent = repeat ? "repetition_analysis.xlsx" : "analysis.xlsx";
   document.getElementById("exportSheetCount").textContent = `${sheets.length} 个工作表`;
   document.getElementById("exportWorkbookNote").textContent = repeat
-    ? "数值保留为数值类型；n = 1 时不确定度留空，返滴定计算参数完整记录在 Settings。"
+    ? solid
+      ? "称样质量保留为数值类型；Settings 记录规范化化学式和摩尔质量（g/mol），不确定度仅来自体积重复性。"
+      : "数值保留为数值类型；n = 1 时不确定度留空，返滴定计算参数完整记录在 Settings。"
     : "工作簿由本地 Python 后端实时生成，数值保留为数值类型，Plot 工作表内嵌校准曲线。";
   const list = document.getElementById("sheetPreviewList");
   list.replaceChildren();
@@ -439,13 +571,14 @@ function initializeRepetition() {
     if (settingButton) document.getElementById(settingButton.dataset.repeatErrorSetting)?.focus();
   });
   document.getElementById("addRepeatRowButton").addEventListener("click", () => {
-    const row = { id: nextRowId++, sampleId: "", value: "" };
+    const row = { id: nextRowId++, sampleId: "", value: "", mass: "" };
     state.repeatRows.push(row);
     renderRepetitionTable();
     markDirty();
     elements.repeatTbody.querySelector(`[data-row-id="${row.id}"][data-repeat-field="sampleId"]`)?.focus();
   });
   document.getElementById("loadRepeatExampleButton").addEventListener("click", loadRepetitionExample);
+  document.getElementById("loadSolidExampleButton").addEventListener("click", loadSolidRepetitionExample);
   document.querySelector('[data-action="load-repeat-example"]').addEventListener("click", loadRepetitionExample);
   document.getElementById("clearRepeatDataButton").addEventListener("click", () => {
     if (state.repeatRows.length && !window.confirm("确定清空当前重复测量记录吗？")) return;

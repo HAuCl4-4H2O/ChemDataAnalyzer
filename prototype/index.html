@@ -7,6 +7,7 @@
   <title>ChemDataAnalyzer · 实验分析工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23173a35'/%3E%3Cpath d='M25 10h14M28 10v18L15 50h34L36 28V10M21 40h22' fill='none' stroke='%2372d8c5' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
+  <script src="chemistry.js" defer></script>
   <script src="repetition.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -289,7 +290,7 @@
             <h2>结果与不确定度</h2>
             <p>比较各输入量对未知样品浓度方差的贡献。</p>
           </div>
-          <span class="definition-badge">a ± b · b 为一倍标准不确定度</span>
+          <span class="definition-badge">结果 ± u · u 为一倍标准不确定度</span>
         </div>
 
         <div id="resultsEmpty" class="empty-state panel" hidden>
@@ -350,6 +351,7 @@
           </div>
           <div class="section-actions">
             <button id="loadRepeatExampleButton" class="button button-quiet" type="button">载入滴定示例</button>
+            <button id="loadSolidExampleButton" class="button button-quiet" type="button" hidden>载入固体示例</button>
             <button id="addRepeatRowButton" class="button button-secondary" type="button">
               <svg><use href="#icon-plus"></use></svg>添加测量
             </button>
@@ -368,7 +370,7 @@
             </div>
             <div class="table-scroll">
               <table class="measurement-table repeat-measurement-table">
-                <thead><tr><th class="row-number" scope="col">#</th><th scope="col">样品编号 <span class="required-mark">必填</span></th><th id="repeatValueHeader" scope="col">滴定液体积 / mL</th><th scope="col">校验</th><th class="row-actions" scope="col"><span class="visually-hidden">操作</span></th></tr></thead>
+                <thead><tr><th class="row-number" scope="col">#</th><th scope="col">样品编号 <span class="required-mark">必填</span></th><th id="repeatValueHeader" scope="col">滴定液体积 / mL</th><th id="repeatMassHeader" scope="col" hidden>称样质量 / g <span class="required-mark">必填</span></th><th scope="col">校验</th><th class="row-actions" scope="col"><span class="visually-hidden">操作</span></th></tr></thead>
                 <tbody id="repeatMeasurementRows"></tbody>
               </table>
               <div id="repeatDataEmptyState" class="table-empty" hidden><p>还没有重复测量记录</p><button class="text-button" type="button" data-action="load-repeat-example">载入直接滴定示例</button></div>
@@ -384,43 +386,89 @@
                   <option value="values">仅统计测量值</option>
                   <option value="direct" selected>直接滴定</option>
                   <option value="back">返滴定</option>
+                  <option value="solid">固体称量—质量分数</option>
+                  <option value="standardize">固体基准物—标定滴定液</option>
                 </select>
               </label>
               <label class="repeat-values-only" hidden>测量值单位
                 <input id="repeatUnit" type="text" value="mL" maxlength="32" placeholder="如 mL、s、mg">
               </label>
 
+              <div id="solidFormulaFields" class="solid-formula-fields" hidden>
+                <div class="formula-field">
+                  <label for="chemicalFormula">固体化学式 <span class="required-mark">必填</span></label>
+                  <div class="formula-input-row">
+                    <input id="chemicalFormula" type="text" value="Na2CO3" maxlength="120" placeholder="如 Na2CO3 或 CuSO4·5H2O" autocomplete="off" spellcheck="false">
+                    <button id="openFormulaBuilder" class="button button-secondary" type="button">元素周期表</button>
+                  </div>
+                </div>
+                <p id="chemicalFormulaHint" class="field-hint"></p>
+                <div class="molar-mass-readout"><span id="molarMassLabel">摩尔质量 M</span><strong id="molarMassValue">—</strong></div>
+                <p id="formulaCalculationStatus" role="status">输入化学式后由 Python 计算摩尔质量。</p>
+              </div>
+
               <div class="repeat-titration-only repeat-settings-grid">
-                <label>待测液取样体积 / mL
-                  <input id="analyteVolume" type="text" value="25.00" inputmode="decimal" data-titration-field="analyte_volume">
-                </label>
-                <label>滴定液浓度 / (mol/L)
-                  <input id="titrantConcentration" type="text" value="0.1000" inputmode="decimal" data-titration-field="titrant_concentration">
-                </label>
-                <label>待测物反应系数 a
-                  <input id="analyteCoefficient" type="text" value="1" inputmode="decimal" data-titration-field="analyte_coefficient">
-                </label>
-                <label id="titrantCoefficientLabel">滴定液反应系数 b
-                  <input id="titrantCoefficient" type="text" value="1" inputmode="decimal" data-titration-field="titrant_coefficient">
-                </label>
+                <div id="analyteVolumeField" class="field-group">
+                  <label>待测液取样体积 / mL
+                    <input id="analyteVolume" type="text" value="25.00" inputmode="decimal" data-titration-field="analyte_volume">
+                  </label>
+                  <p class="field-hint">V(A)：移取的待测液体积，例如用移液管取 25.00 mL。</p>
+                </div>
+                <div id="titrantConcentrationField" class="field-group">
+                  <label>滴定液浓度 / (mol/L)
+                    <input id="titrantConcentration" type="text" value="0.1000" inputmode="decimal" data-titration-field="titrant_concentration">
+                  </label>
+                  <p class="field-hint">c(T)：滴定液 T 的浓度。</p>
+                </div>
+                <div class="field-group">
+                  <label id="analyteCoefficientLabel">待测物反应系数 a
+                    <input id="analyteCoefficient" type="text" value="1" inputmode="decimal" data-titration-field="analyte_coefficient">
+                  </label>
+                  <p id="analyteCoefficientHint" class="field-hint"></p>
+                </div>
+                <div class="field-group">
+                  <label id="titrantCoefficientLabel">滴定液反应系数 b
+                    <input id="titrantCoefficient" type="text" value="1" inputmode="decimal" data-titration-field="titrant_coefficient">
+                  </label>
+                  <p id="titrantCoefficientHint" class="field-hint"></p>
+                </div>
               </div>
 
               <div id="backTitrationFields" class="repeat-settings-grid" hidden>
-                <label>过量试剂浓度 c(B) / (mol/L)
-                  <input id="excessConcentration" type="text" value="0.1000" inputmode="decimal" data-titration-field="excess_concentration">
-                </label>
-                <label>过量试剂加入体积 / mL
-                  <input id="excessVolume" type="text" value="50.00" inputmode="decimal" data-titration-field="excess_volume">
-                </label>
-                <label>主反应中 B 的系数 b₁
-                  <input id="excessPrimaryCoefficient" type="text" value="2" inputmode="decimal" data-titration-field="excess_primary_coefficient">
-                </label>
-                <label>返滴反应中 B 的系数 b₂
-                  <input id="excessBackCoefficient" type="text" value="1" inputmode="decimal" data-titration-field="excess_back_coefficient">
-                </label>
+                <div class="field-group">
+                  <label>过量试剂浓度 c(B) / (mol/L)
+                    <input id="excessConcentration" type="text" value="0.1000" inputmode="decimal" data-titration-field="excess_concentration">
+                  </label>
+                  <p class="field-hint">c(B)：先加入的过量试剂 B 的浓度。</p>
+                </div>
+                <div class="field-group">
+                  <label>过量试剂加入体积 / mL
+                    <input id="excessVolume" type="text" value="50.00" inputmode="decimal" data-titration-field="excess_volume">
+                  </label>
+                  <p class="field-hint">V(B)：先加入的过量试剂 B 的体积。</p>
+                </div>
+                <div class="field-group">
+                  <label>主反应中 B 的系数 b₁
+                    <input id="excessPrimaryCoefficient" type="text" value="2" inputmode="decimal" data-titration-field="excess_primary_coefficient">
+                  </label>
+                  <p class="field-hint">b₁：主反应 a A + b₁ B 中 B 的系数。</p>
+                </div>
+                <div class="field-group">
+                  <label>返滴反应中 B 的系数 b₂
+                    <input id="excessBackCoefficient" type="text" value="1" inputmode="decimal" data-titration-field="excess_back_coefficient">
+                  </label>
+                  <p class="field-hint">b₂：返滴反应 b₂ B + t T 中 B 的系数。</p>
+                </div>
               </div>
             </div>
-            <div class="formula-block"><span>当前计算式</span><code id="repeatFormula">c(A) = (a/b) · c(T) · V(T) / V(A)</code></div>
+            <div class="formula-block">
+              <span id="repeatReactionLabel">反应式</span>
+              <code id="repeatReaction">a A + b T → 产物</code>
+              <span>当前计算式</span>
+              <code id="repeatFormula">c(A) = (a/b) · c(T) · V(T) / V(A)</code>
+              <span>符号说明</span>
+              <p id="repeatSymbolLegend" class="formula-legend"></p>
+            </div>
             <div class="settings-note"><svg><use href="#icon-info"></use></svg><p id="repeatUncertaintyScope">体积均以 mL 输入，浓度以 mol/L 输出。± 仅包含平行测量的重复性；尚未计入滴定液标定、移液和定容等不确定度。</p></div>
           </aside>
         </div>
@@ -436,13 +484,13 @@
           </section>
           <section class="panel results-table-panel" aria-labelledby="repeatDetailTitle">
             <div class="panel-heading results-heading"><div><span class="eyebrow">逐次换算</span><h3 id="repeatDetailTitle">测量值与单次结果</h3></div><span id="repeatResultUnitLabel" class="muted-label">结果单位：mol/L</span></div>
-            <div class="table-scroll"><table class="results-table"><thead><tr><th scope="col">记录</th><th scope="col">样品</th><th id="repeatDetailValueHeader" scope="col">滴定体积 / mL</th><th id="repeatDetailResultHeader" scope="col">单次浓度 / (mol/L)</th></tr></thead><tbody id="repeatDetailRows"></tbody></table></div>
+            <div class="table-scroll"><table class="results-table"><thead><tr><th scope="col">记录</th><th scope="col">样品</th><th id="repeatDetailValueHeader" scope="col">滴定体积 / mL</th><th id="repeatDetailMassHeader" scope="col" hidden>称样质量 / g</th><th id="repeatDetailResultHeader" scope="col">单次浓度 / (mol/L)</th></tr></thead><tbody id="repeatDetailRows"></tbody></table></div>
           </section>
         </div>
       </section>
 
       <section id="repeatResultsPanel" class="view-panel" role="tabpanel" aria-labelledby="resultsTab" data-panel="repeatResults" hidden>
-        <div class="section-heading"><div><h2>最终结果</h2><p>结果由单次换算值重新分组统计，直接对应所选测量或滴定方法。</p></div><span class="definition-badge">a ± b · b = s / √n</span></div>
+        <div class="section-heading"><div><h2>最终结果</h2><p>结果由单次换算值重新分组统计，直接对应所选测量或滴定方法。</p></div><span class="definition-badge">结果 ± u · u = s / √n</span></div>
         <div id="repeatResultsEmpty" class="empty-state panel" hidden><span class="empty-state-mark"><svg><use href="#icon-file"></use></svg></span><h3>尚未生成最终结果</h3><p>完成分析后，这里会显示每个样品的平均值和一倍标准不确定度。</p><button class="button button-primary run-analysis-shortcut" type="button">开始分析</button></div>
         <div id="repeatResultsContent">
           <section class="panel results-table-panel" aria-labelledby="repeatFinalTitle">
@@ -450,8 +498,8 @@
             <div class="table-scroll"><table class="results-table repeat-final-table"><thead><tr><th scope="col">样品</th><th scope="col">n</th><th scope="col">最终结果</th><th scope="col">标准差 s</th><th scope="col">RSD</th><th scope="col">说明</th></tr></thead><tbody id="repeatResultRows"></tbody></table></div>
           </section>
           <div class="repeat-result-notes">
-            <section class="panel"><span class="eyebrow">统计口径</span><h3>不是 95% 置信区间</h3><p>当前 b 为 s/√n，不乘 t 因子。n = 1 时 b、s 和 RSD 留空，不伪造 ±0；平均值为零时 RSD 无定义。</p></section>
-            <section class="panel"><span class="eyebrow">滴定不确定度范围</span><h3>仅来自滴定体积重复性</h3><p>化学计量系数、滴定液浓度、取样体积和过量试剂参数暂按精确值处理；需要完整测量不确定度时还应另行纳入其来源。</p></section>
+            <section class="panel"><span class="eyebrow">统计口径</span><h3>不是 95% 置信区间</h3><p>当前 u 为 s/√n，不乘 t 因子。n = 1 时 u、s 和 RSD 留空，不伪造 ±0；平均值为零时 RSD 无定义。</p></section>
+            <section class="panel"><span class="eyebrow">适用范围</span><h3 id="repeatUncertaintyTitle">滴定不确定度范围</h3><p id="repeatUncertaintyNote">化学计量系数、滴定液浓度、取样体积和过量试剂参数暂按精确值处理；需要完整测量不确定度时还应另行纳入其来源。</p></section>
           </div>
         </div>
       </section>
@@ -475,12 +523,66 @@
       <ol id="sheetPreviewList" class="sheet-preview-list">
         <li><span>Summary</span><p>重复测量统计与平均值标准不确定度</p></li>
         <li><span>Calibration</span><p>拟合参数、协方差、R² 与校准范围</p></li>
-        <li><span>Results</span><p>未知样品浓度、a ± b 结果与外推警告</p></li>
+        <li><span>Results</span><p>未知样品浓度、结果 ± u 与外推警告</p></li>
         <li><span>Uncertainty</span><p>灵敏系数、方差贡献及贡献比例</p></li>
         <li><span>Plot</span><p>嵌入的校准曲线 PNG 图像</p></li>
       </ol>
       <div class="modal-note"><svg><use href="#icon-info"></use></svg><span id="exportWorkbookNote">工作簿由本地 Python 后端实时生成，数值保留为数值类型，Plot 工作表内嵌校准曲线。</span></div>
       <div class="modal-actions"><button id="downloadExportButton" class="button button-primary" type="button">下载 XLSX</button></div>
+    </section>
+  </div>
+
+  <div id="chemistryModal" class="modal-backdrop" hidden>
+    <section class="modal chemistry-modal" role="dialog" aria-modal="true" aria-labelledby="chemistryTitle" aria-describedby="chemistryDescription">
+      <div class="modal-header">
+        <span class="file-icon"><svg><use href="#icon-flask"></use></svg></span>
+        <div><span class="eyebrow">化学式与摩尔质量</span><h2 id="chemistryTitle">元素周期表构建器</h2></div>
+        <button id="closeFormulaBuilder" class="icon-button" type="button" aria-label="关闭化学式构建器">×</button>
+      </div>
+      <p id="chemistryDescription" class="chemistry-intro">可直接输入化学式，也可设置元素个数后点击周期表。支持括号、Unicode 下标和 · 结晶水分段。</p>
+      <div class="formula-builder-bar">
+        <label for="formulaBuilderInput">化学式
+          <input id="formulaBuilderInput" type="text" maxlength="120" placeholder="例如 Ca3(PO4)2 或 CuSO4·5H2O" autocomplete="off" spellcheck="false">
+        </label>
+        <label for="formulaElementCount">下次添加个数
+          <input id="formulaElementCount" type="number" value="1" min="1" max="9999" step="1" inputmode="numeric">
+        </label>
+        <div class="formula-builder-actions">
+          <button id="clearFormulaButton" class="button button-quiet" type="button">清空</button>
+        </div>
+      </div>
+      <div class="formula-builder-layout">
+        <div>
+          <div class="periodic-table-scroll" aria-label="元素周期表，点击元素添加">
+            <div class="periodic-group-labels" aria-hidden="true">
+              <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span>
+            </div>
+            <div id="periodicTableGrid" class="periodic-table-grid">正在加载 118 种元素…</div>
+          </div>
+          <p id="selectedElementFeedback" role="status">设置个数后点击元素，将按顺序追加到化学式末尾。</p>
+        </div>
+        <aside id="formulaPresetArea" class="formula-side-panel">
+          <section>
+            <h3>常用基准物与示例</h3>
+            <div id="formulaPresets"></div>
+          </section>
+          <section>
+            <h3>添加结晶水</h3>
+            <div id="hydrateShortcuts"></div>
+          </section>
+          <section aria-live="polite">
+            <h3>Python 计算结果</h3>
+            <div id="builderMolarMass">—</div>
+            <p id="builderCalculationStatus">输入或点击元素搭建化学式。</p>
+            <div id="formulaComponents"></div>
+          </section>
+        </aside>
+      </div>
+      <p class="chemistry-note">相对原子质量采用项目内置数据；无标准相对原子质量的元素显示质量数。化学式只确定摩尔质量，不自动判断滴定反应或化学计量系数。</p>
+      <div class="modal-actions">
+        <button id="cancelFormulaButton" class="button button-quiet" type="button">取消</button>
+        <button id="applyFormulaButton" class="button button-primary" type="button">应用化学式</button>
+      </div>
     </section>
   </div>
 

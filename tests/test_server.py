@@ -35,6 +35,22 @@ REPEAT_PAYLOAD = {
         "titrant_coefficient": "2",
     },
 }
+SOLID_PAYLOAD = {
+    "mode": "repeat",
+    "method": "solid",
+    "measurements": [
+        {"sampleId": "sample_A", "value": "10", "mass": "0.2"},
+        {"sampleId": "sample_A", "value": "12", "mass": "0.2"},
+        {"sampleId": "sample_A", "value": "14", "mass": "0.2"},
+    ],
+    "titration": {
+        "chemical_formula": "Na₂CO₃",
+        "molar_mass": "",
+        "titrant_concentration": "0.1",
+        "analyte_coefficient": "1",
+        "titrant_coefficient": "2",
+    },
+}
 
 
 class ServerTests(unittest.TestCase):
@@ -214,6 +230,84 @@ class ServerTests(unittest.TestCase):
         self.assertAlmostEqual(workbook["Results"]["C2"].value, 0.048)
         self.assertEqual(workbook["Results"]["H2"].value, "mol/L")
         self.assertIn("±", workbook["Results"]["I2"].value)
+        workbook.close()
+
+    def test_molar_mass_and_periodic_table_endpoints(self):
+        status, _, body = self.request("/api/elements")
+        elements = json.loads(body)["elements"]
+        self.assertEqual(status, 200)
+        self.assertEqual(len(elements), 118)
+        self.assertEqual(elements[0]["symbol"], "H")
+
+        status, _, body = self.request(
+            "/api/molar-mass", {"formula": "CuSO₄·5H₂O"}
+        )
+        result = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["formula"], "CuSO4·5H2O")
+        self.assertAlmostEqual(result["molarMass"], 249.677)
+        self.assertEqual(len(result["components"]), 4)
+
+        status, _, body = self.request("/api/molar-mass", {"formula": "Xx2"})
+        self.assertEqual(status, 422)
+        self.assertIn("未知元素", json.loads(body)["error"])
+
+    def test_repeat_analyze_solid_assay(self):
+        status, _, body = self.request("/api/analyze", SOLID_PAYLOAD)
+        analysis = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(analysis["method"], "solid")
+        self.assertEqual(analysis["chemicalFormula"], "Na2CO3")
+        self.assertEqual(analysis["resultUnit"], "%")
+        self.assertAlmostEqual(analysis["parameters"]["molar_mass"], 105.988)
+        self.assertAlmostEqual(analysis["results"][0]["mean"], 31.7964)
+        self.assertEqual(analysis["measurements"][0]["mass"], 0.2)
+
+    def test_repeat_standardization_analysis_and_export(self):
+        payload = json.loads(json.dumps(SOLID_PAYLOAD))
+        payload["method"] = "standardize"
+        for measurement in payload["measurements"]:
+            measurement["value"] = "20"
+            measurement["mass"] = "0.105988"
+        payload["titration"]["titrant_concentration"] = ""
+
+        status, _, body = self.request("/api/analyze", payload)
+        analysis = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(analysis["method"], "standardize")
+        self.assertEqual(analysis["resultUnit"], "mol/L")
+        self.assertAlmostEqual(analysis["results"][0]["mean"], 0.1)
+        self.assertAlmostEqual(analysis["parameters"]["molar_mass"], 105.988)
+        self.assertNotIn("titrant_concentration", analysis["parameters"])
+
+        status, _, body = self.request("/api/export", payload)
+        self.assertEqual(status, 200)
+        workbook = load_workbook(BytesIO(body), data_only=True)
+        self.assertAlmostEqual(workbook["Results"]["C2"].value, 0.1)
+        settings = list(workbook["Settings"].values)
+        formula_row = next(row for row in settings if row[0] == "formula")
+        self.assertEqual(
+            formula_row[1], "c(T) = (b/a) * m(S) * 1000 / (M(S) * V(T))"
+        )
+        workbook.close()
+
+    def test_solid_export_records_mass_formula_and_molar_mass(self):
+        status, _, body = self.request("/api/export", SOLID_PAYLOAD)
+
+        self.assertEqual(status, 200)
+        workbook = load_workbook(BytesIO(body), data_only=True)
+        self.assertAlmostEqual(workbook["Measurements"]["G2"].value, 0.2)
+        self.assertEqual(workbook["Measurements"]["H2"].value, "g")
+        self.assertAlmostEqual(workbook["Results"]["C2"].value, 31.7964)
+        self.assertEqual(workbook["Results"]["H2"].value, "%")
+        settings = list(workbook["Settings"].values)
+        formula_row = next(row for row in settings if row[0] == "chemical_formula")
+        self.assertEqual(formula_row[1], "Na2CO3")
+        molar_mass_row = next(row for row in settings if row[0] == "molar_mass")
+        self.assertAlmostEqual(molar_mass_row[1], 105.988)
+        self.assertEqual(molar_mass_row[2], "g/mol")
         workbook.close()
 
 

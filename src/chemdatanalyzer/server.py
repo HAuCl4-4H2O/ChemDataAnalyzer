@@ -14,9 +14,11 @@ from .calibration import (
     calculate_unknown_results,
     fit_calibration,
 )
+from .chemistry import ELEMENTS, MolarMass, calculate_molar_mass
 from .data import DataValidationError, Measurement, _parse_number
 from .plotting import PlotOptions
 from .repetition import (
+    SOLID_METHODS,
     RepeatedMeasurement,
     RepetitionAnalysis,
     TITRATION_PARAMETER_ORDER,
@@ -132,7 +134,7 @@ def calculate_analysis(payload: Dict[str, object]) -> AnalysisObjects:
 
 
 def _repetition_measurements_from_payload(
-    payload: Dict[str, object],
+    payload: Dict[str, object], method: str
 ) -> List[RepeatedMeasurement]:
     records = payload.get("measurements")
     if not isinstance(records, list) or not records:
@@ -149,17 +151,25 @@ def _repetition_measurements_from_payload(
         if not isinstance(sample_id, str) or not sample_id.strip():
             raise DataValidationError(f"第 {line} 行：样品编号不能为空")
         value = _parse_number(_field_text(record, "value", line), "测量值", line)
-        measurements.append(RepeatedMeasurement(sample_id.strip(), value))
+        mass = None
+        if method in SOLID_METHODS:
+            mass = _parse_number(
+                _field_text(record, "mass", line), "称样质量", line
+            )
+        measurements.append(RepeatedMeasurement(sample_id.strip(), value, mass))
     return measurements
 
 
 def calculate_repetition(payload: Dict[str, object]) -> RepetitionAnalysis:
-    measurements = _repetition_measurements_from_payload(payload)
     method = payload.get("method", "values")
+    measurements = _repetition_measurements_from_payload(payload, method)
     unit = payload.get("unit", "")
     settings = payload.get("titration", {})
     if not isinstance(settings, dict):
         raise DataValidationError("titration 必须是对象")
+    chemical_formula = settings.get("chemical_formula", "")
+    if not isinstance(chemical_formula, str):
+        raise DataValidationError("化学式必须是字符串")
 
     parameter_names = (
         TITRATION_PARAMETER_ORDER.get(method, ())
@@ -168,6 +178,8 @@ def calculate_repetition(payload: Dict[str, object]) -> RepetitionAnalysis:
     )
     parameters = {}
     for name in parameter_names:
+        if name == "molar_mass" and chemical_formula.strip():
+            continue
         if name not in settings:
             continue
         raw = settings[name]
@@ -177,7 +189,9 @@ def calculate_repetition(payload: Dict[str, object]) -> RepetitionAnalysis:
             parameters[name] = float(str(raw).strip())
         except ValueError:
             raise DataValidationError(f"滴定参数 {name} 必须是有限正数") from None
-    return analyze_repetition(measurements, method, unit, parameters)
+    return analyze_repetition(
+        measurements, method, unit, parameters, chemical_formula
+    )
 
 
 def _measurement_json(measurement: Measurement) -> Dict[str, object]:
@@ -279,6 +293,7 @@ def repetition_json(analysis: RepetitionAnalysis) -> Dict[str, object]:
     return {
         "method": analysis.method,
         "unit": analysis.unit,
+        "chemicalFormula": analysis.chemical_formula,
         "measurementUnit": analysis.measurement_unit,
         "resultUnit": analysis.result_unit,
         "parameters": dict(analysis.parameters),
@@ -286,6 +301,7 @@ def repetition_json(analysis: RepetitionAnalysis) -> Dict[str, object]:
             {
                 "sampleId": measurement.sample_id,
                 "value": measurement.value,
+                "mass": measurement.mass,
                 "resultValue": result.value,
             }
             for measurement, result in zip(
@@ -304,6 +320,23 @@ def repetition_workbook_bytes(analysis: RepetitionAnalysis) -> bytes:
         output_path = Path(directory) / "repetition_analysis.xlsx"
         write_repetition_workbook(output_path, analysis)
         return output_path.read_bytes()
+
+
+def molar_mass_json(result: MolarMass) -> Dict[str, object]:
+    return {
+        "formula": result.formula,
+        "molarMass": result.molar_mass,
+        "components": [
+            {
+                "symbol": component.symbol,
+                "name": component.name,
+                "count": component.count,
+                "atomicWeight": component.atomic_weight,
+                "subtotal": component.subtotal,
+            }
+            for component in result.components
+        ],
+    }
 
 
 class ChemDataAnalyzerRequestHandler(SimpleHTTPRequestHandler):
@@ -349,11 +382,15 @@ class ChemDataAnalyzerRequestHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
-        if path not in ("/api/analyze", "/api/export"):
+        if path not in ("/api/analyze", "/api/export", "/api/molar-mass"):
             self._send_json(404, {"error": "未知 API 路径"})
             return
         try:
             payload = self._read_json()
+            if path == "/api/molar-mass":
+                result = calculate_molar_mass(payload.get("formula", ""))
+                self._send_json(200, molar_mass_json(result))
+                return
             mode = payload.get("mode", "calibration")
             if mode == "repeat":
                 analysis = calculate_repetition(payload)
@@ -386,7 +423,27 @@ class ChemDataAnalyzerRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(422, {"error": str(error)})
 
     def do_GET(self) -> None:
-        if urlsplit(self.path).path.startswith("/api/"):
+        path = urlsplit(self.path).path
+        if path == "/api/elements":
+            self._send_json(
+                200,
+                {
+                    "elements": [
+                        {
+                            "atomicNumber": element.atomic_number,
+                            "symbol": element.symbol,
+                            "name": element.name,
+                            "atomicWeight": element.atomic_weight,
+                            "isMassNumber": element.is_mass_number,
+                            "period": element.period,
+                            "group": element.group,
+                        }
+                        for element in ELEMENTS
+                    ]
+                },
+            )
+            return
+        if path.startswith("/api/"):
             self._send_json(404, {"error": "未知 API 路径"})
             return
         super().do_GET()

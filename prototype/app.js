@@ -90,8 +90,24 @@ const elements = {
   repeatErrorSummaryTitle: document.getElementById("repeatErrorSummaryTitle"),
   repeatErrorSummaryList: document.getElementById("repeatErrorSummaryList"),
   backTitrationFields: document.getElementById("backTitrationFields"),
+  solidFormulaFields: document.getElementById("solidFormulaFields"),
+  analyteVolumeField: document.getElementById("analyteVolumeField"),
+  titrantConcentrationField: document.getElementById("titrantConcentrationField"),
+  analyteCoefficientLabel: document.getElementById("analyteCoefficientLabel"),
+  chemicalFormula: document.getElementById("chemicalFormula"),
+  molarMassValue: document.getElementById("molarMassValue"),
+  molarMassLabel: document.getElementById("molarMassLabel"),
+  chemicalFormulaHint: document.getElementById("chemicalFormulaHint"),
+  formulaCalculationStatus: document.getElementById("formulaCalculationStatus"),
+  repeatMassHeader: document.getElementById("repeatMassHeader"),
+  repeatDetailMassHeader: document.getElementById("repeatDetailMassHeader"),
   titrantCoefficientLabel: document.getElementById("titrantCoefficientLabel"),
+  analyteCoefficientHint: document.getElementById("analyteCoefficientHint"),
+  titrantCoefficientHint: document.getElementById("titrantCoefficientHint"),
+  repeatReactionLabel: document.getElementById("repeatReactionLabel"),
+  repeatReaction: document.getElementById("repeatReaction"),
   repeatFormula: document.getElementById("repeatFormula"),
+  repeatSymbolLegend: document.getElementById("repeatSymbolLegend"),
   repeatUncertaintyScope: document.getElementById("repeatUncertaintyScope"),
   repeatSummaryEmpty: document.getElementById("repeatSummaryEmpty"),
   repeatSummaryContent: document.getElementById("repeatSummaryContent"),
@@ -905,6 +921,7 @@ async function importCsv(file) {
 }
 
 function openExportModal() {
+  if (!document.getElementById("chemistryModal").hidden) return;
   state.previousFocus = document.activeElement;
   configureExportModal();
   elements.exportModal.hidden = false;
@@ -1090,16 +1107,19 @@ elements.exportModal.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !elements.exportModal.hidden) {
-    closeExportModal();
+  const chemistryModal = document.getElementById("chemistryModal");
+  const activeModal = !chemistryModal.hidden ? chemistryModal : !elements.exportModal.hidden ? elements.exportModal : null;
+  if (event.key === "Escape" && activeModal) {
+    if (activeModal === chemistryModal) closeFormulaBuilder();
+    else closeExportModal();
     return;
   }
-  if (event.ctrlKey && event.key === "Enter" && elements.exportModal.hidden) {
+  if (event.ctrlKey && event.key === "Enter" && !activeModal) {
     event.preventDefault();
     runAnalysis();
   }
-  if (event.key === "Tab" && !elements.exportModal.hidden) {
-    const focusable = [...elements.exportModal.querySelectorAll("button, [href], input, select, [tabindex]:not([tabindex='-1'])")].filter((node) => !node.disabled);
+  if (event.key === "Tab" && activeModal) {
+    const focusable = [...activeModal.querySelectorAll("button, [href], input, select, [tabindex]:not([tabindex='-1'])")].filter((node) => !node.disabled && node.getClientRects().length);
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) {
@@ -1114,6 +1134,7 @@ document.addEventListener("keydown", (event) => {
 
 renderTable();
 renderAnalysis();
+initializeChemistry();
 initializeRepetition();
 refreshState();
 runAnalysis({ navigate: false });

@@ -127,6 +127,94 @@ class RepetitionTests(unittest.TestCase):
         with self.assertRaisesRegex(DataValidationError, "有限数值范围"):
             analyze_repetition(volumes(1e308, 1e308))
 
+    def test_solid_assay_uses_each_sample_mass_and_molar_mass(self):
+        measurements = [
+            RepeatedMeasurement("sample_A", volume, 0.2)
+            for volume in (10.0, 12.0, 14.0)
+        ]
+
+        analysis = analyze_repetition(
+            measurements,
+            "solid",
+            parameters={
+                "titrant_concentration": 0.1,
+                "analyte_coefficient": 1.0,
+                "titrant_coefficient": 2.0,
+            },
+            chemical_formula="Na₂CO₃",
+        )
+
+        self.assertEqual(analysis.chemical_formula, "Na2CO3")
+        self.assertEqual(analysis.measurement_unit, "mL")
+        self.assertEqual(analysis.result_unit, "%")
+        self.assertAlmostEqual(dict(analysis.parameters)["molar_mass"], 105.988)
+        self.assertEqual(
+            [round(item.value, 6) for item in analysis.result_measurements],
+            [26.497, 31.7964, 37.0958],
+        )
+        self.assertAlmostEqual(analysis.results[0].mean, 31.7964)
+        self.assertAlmostEqual(analysis.results[0].stddev, 5.2994)
+        self.assertAlmostEqual(
+            analysis.results[0].mean_standard_uncertainty,
+            5.2994 / math.sqrt(3.0),
+        )
+
+    def test_solid_standardization_uses_individual_weighed_masses(self):
+        analysis = analyze_repetition(
+            [
+                RepeatedMeasurement("standard_A", 20.0, 0.105988),
+                RepeatedMeasurement("standard_A", 20.0, 0.211976),
+            ],
+            "standardize",
+            parameters={"analyte_coefficient": 1.0, "titrant_coefficient": 2.0},
+            chemical_formula="Na2CO3",
+        )
+
+        self.assertEqual(analysis.result_unit, "mol/L")
+        self.assertAlmostEqual(analysis.result_measurements[0].value, 0.1)
+        self.assertAlmostEqual(analysis.result_measurements[1].value, 0.2)
+        self.assertAlmostEqual(analysis.results[0].mean, 0.15)
+        self.assertAlmostEqual(analysis.results[0].mean_standard_uncertainty, 0.05)
+
+    def test_identical_standardization_results_have_zero_variability(self):
+        analysis = analyze_repetition(
+            [RepeatedMeasurement("standard_A", 20.0, 0.105988)] * 3,
+            "standardize",
+            parameters={"analyte_coefficient": 1.0, "titrant_coefficient": 2.0},
+            chemical_formula="Na2CO3",
+        )
+
+        result = analysis.results[0]
+        self.assertEqual(result.mean, 0.1)
+        self.assertEqual(result.sample_variance, 0.0)
+        self.assertEqual(result.stddev, 0.0)
+        self.assertEqual(result.mean_standard_uncertainty, 0.0)
+        self.assertEqual(result.rsd_percent, 0.0)
+        self.assertEqual(result.reported_result, "0.1 ± 0")
+
+    def test_solid_methods_require_formula_and_positive_mass(self):
+        with self.assertRaisesRegex(DataValidationError, "化学式"):
+            analyze_repetition(
+                [RepeatedMeasurement("sample_A", 20.0, 0.2)],
+                "solid",
+                parameters={
+                    "titrant_concentration": 0.1,
+                    "analyte_coefficient": 1.0,
+                    "titrant_coefficient": 2.0,
+                },
+            )
+        with self.assertRaisesRegex(DataValidationError, "称样质量"):
+            analyze_repetition(
+                [RepeatedMeasurement("sample_A", 20.0, 0.0)],
+                "solid",
+                parameters={
+                    "titrant_concentration": 0.1,
+                    "analyte_coefficient": 1.0,
+                    "titrant_coefficient": 2.0,
+                },
+                chemical_formula="Na2CO3",
+            )
+
     def test_writes_traceable_repetition_workbook(self):
         analysis = analyze_repetition(
             volumes(10.0, 12.0, 14.0), "direct", parameters=DIRECT_PARAMETERS
